@@ -396,18 +396,17 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             None => harden,
         };
 
+        if let Some(network) = ipc.network.take() {
+            p_ipc.network.get_or_insert_default().merge(network);
+        }
+
         let format_all = |ipc_list: Option<Set<String>>| -> Option<Set<String>> {
-            ipc_list.map_or_else(
-                || None,
-                |ipc_list| {
-                    Some(
-                        ipc_list
-                            .into_iter()
-                            .filter_map(|f| format(f, map).ok())
-                            .collect(),
-                    )
-                },
-            )
+            ipc_list.map(|ipc_list| {
+                ipc_list
+                    .into_iter()
+                    .filter_map(|f| format(f, map).ok())
+                    .collect()
+            })
         };
 
         extend_option(&mut p_ipc.portals, ipc.portals);
@@ -417,8 +416,8 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         extend_option(&mut p_ipc.talks, format_all(ipc.talks));
         extend_option(&mut p_ipc.owns, format_all(ipc.owns));
 
-        if let Some(ports) = ipc.ports {
-            let p_ports = p_ipc.ports.get_or_insert_default();
+        if let Some(ports) = ipc.network {
+            let p_ports = p_ipc.network.get_or_insert_default();
             extend_option(&mut p_ports.bind, ports.bind);
             extend_option(&mut p_ports.connect, ports.connect);
         }

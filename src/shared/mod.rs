@@ -7,6 +7,7 @@ pub mod env;
 pub mod feature;
 pub mod find;
 pub mod landlock;
+pub mod network;
 pub mod profile;
 pub mod store;
 pub mod stream;

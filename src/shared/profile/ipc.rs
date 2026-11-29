@@ -1,20 +1,51 @@
 use crate::{
     cli,
-    shared::{Set, extend_option},
+    shared::{Set, extend_option, profile::seccomp::SeccompPolicy},
 };
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Networking IPC mediated via Landlock.
+/// Networking IPC
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
 #[serde(deny_unknown_fields, default)]
-pub struct Ports {
+pub struct Network {
+    /// Monitor network traffic and notify via SECCOMP
+    pub monitor: Option<SeccompPolicy>,
+
+    /// Permitted Domains
+    pub allowed: Option<Vec<String>>,
+
+    /// Disallowed Domains, blocked with EPERM.
+    pub denied: Option<Vec<String>>,
+
     /// Ports the sandbox should be allowed bind to.
     pub bind: Option<Set<u16>>,
 
     /// Ports the sandbox should be allowed to connect to.
     pub connect: Option<Set<u16>>,
+}
+impl Network {
+    pub fn merge(&mut self, network: Self) {
+        if let Some(monitor) = network.monitor
+            && self.monitor.is_none()
+        {
+            self.monitor = Some(monitor);
+        }
+
+        if network.bind.is_some() {
+            extend_option(&mut self.bind, network.bind);
+        }
+        if network.connect.is_some() {
+            extend_option(&mut self.connect, network.connect);
+        }
+        if network.allowed.is_some() {
+            extend_option(&mut self.allowed, network.allowed);
+        }
+        if network.denied.is_some() {
+            extend_option(&mut self.denied, network.denied);
+        }
+    }
 }
 
 /// IPC mediated via xdg-dbus-proxy.
@@ -57,7 +88,7 @@ pub struct Ipc {
     pub sockets: Option<Set<String>>,
 
     /// Landlock mediated ports.
-    pub ports: Option<Ports>,
+    pub network: Option<Network>,
 }
 impl Ipc {
     /// Merge two IPC sets together.
@@ -83,13 +114,8 @@ impl Ipc {
         extend_option(&mut self.calls, ipc.calls);
         extend_option(&mut self.sockets, ipc.sockets);
 
-        if let Some(ports) = ipc.ports.take() {
-            if let Some(self_ports) = &mut self.ports {
-                extend_option(&mut self_ports.bind, ports.bind);
-                extend_option(&mut self_ports.connect, ports.connect);
-            } else {
-                self.ports = Some(ports);
-            }
+        if let Some(network) = ipc.network.take() {
+            self.network.get_or_insert_default().merge(network);
         }
     }
 
@@ -115,17 +141,36 @@ impl Ipc {
         if let Some(sockets) = args.sockets.take() {
             ipc.get_or_insert_default().sockets = Some(sockets.into_iter().collect());
         }
+
+        if let Some(network) = args.network {
+            ipc.get_or_insert_default()
+                .network
+                .get_or_insert_default()
+                .monitor = Some(network);
+        }
         if let Some(bind) = args.binds.take() {
             ipc.get_or_insert_default()
-                .ports
+                .network
                 .get_or_insert_default()
                 .bind = Some(bind.into_iter().collect());
         }
         if let Some(connect) = args.connects.take() {
             ipc.get_or_insert_default()
-                .ports
+                .network
                 .get_or_insert_default()
                 .connect = Some(connect.into_iter().collect());
+        }
+        if let Some(allowed) = args.allowed_domains.take() {
+            ipc.get_or_insert_default()
+                .network
+                .get_or_insert_default()
+                .allowed = Some(allowed.into_iter().collect());
+        }
+        if let Some(denied) = args.denied_domains.take() {
+            ipc.get_or_insert_default()
+                .network
+                .get_or_insert_default()
+                .denied = Some(denied.into_iter().collect());
         }
 
         if args.user_bus {

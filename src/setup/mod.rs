@@ -15,9 +15,7 @@ use crate::{
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
         find::{DirType, recursive_crawl},
         landlock::{LandlockPolicy, RW, update_policy},
-        profile::{
-            Profile,
-        },
+        profile::Profile,
         remove_directory,
         store::mem,
         utility,
@@ -304,7 +302,7 @@ pub fn setup<'a>(
     timer!("::env", env::setup(&mut a))?;
     timer!("::fab", fab::setup(&mut a))?;
     timer!("::file", files::setup(&mut a))?;
-    timer!("::syscalls", syscalls::setup(&a))?;
+    timer!("::syscalls", syscalls::setup(&mut a))?;
 
     // If we're dry-running, and are running under a single profile, flush as
     // soon as possible--as then we don't waste time waiting for the writing

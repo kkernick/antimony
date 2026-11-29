@@ -49,7 +49,7 @@ pub fn run(
     let harden = profile
         .ipc
         .as_ref()
-        .map_or_else(|| false, |ipc| ipc.harden.unwrap_or_default());
+        .is_some_and(|ipc| ipc.harden.unwrap_or_default());
     let landlock = harden && landlock::abi().is_ok() && Path::new(&utility("landlock")).exists();
     let utility = utility("landlock");
 
@@ -260,7 +260,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         }
     }
 
-    if let Some(ports) = &ipc.ports
+    if let Some(ports) = &ipc.network
         && let Some(policy) = &mut args.policy
     {
         if let Some(bind) = &ports.bind {
@@ -337,14 +337,23 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             if ipc.harden.unwrap_or_default()
                 && let Some(policy) = args.profile.seccomp
             {
+                let network = ipc.network.as_ref().map_or((None, None, None), |network| {
+                    (
+                        network.monitor,
+                        network.allowed.clone(),
+                        network.denied.clone(),
+                    )
+                });
+
                 syscalls::install_filter(
                     "xdg-dbus-proxy",
                     args.instance,
-                    policy,
+                    Some(policy),
                     &Set::default(),
                     &proxy,
                     &args.handle,
                     false,
+                    network,
                 )?;
             }
 

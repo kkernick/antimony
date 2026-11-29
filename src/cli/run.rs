@@ -157,6 +157,16 @@ pub struct Args {
     #[arg(long, env = "AT_HARDEN_IPC")]
     pub harden_ipc: bool,
 
+    /// Use SECCOMP to monitor the network
+    #[arg(long)]
+    pub network: Option<SeccompPolicy>,
+
+    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    pub allowed_domains: Option<Vec<String>>,
+
+    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    pub denied_domains: Option<Vec<String>>,
+
     /// Override the file passthrough mode.
     #[arg(long)]
     pub file_passthrough: Option<FileMode>,
@@ -480,8 +490,6 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
 
         let mut handle = timer!("::spawn", info.handle.spawn())?;
         timer!("::flush", mem::flush());
-
-        // Drop to real while waiting so user processes/parent can signal us.
         let code = timer!("::spawn_wait", handle.wait_and());
 
         let ret: Result<()> = match code {

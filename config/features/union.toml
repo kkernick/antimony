@@ -1,0 +1,9 @@
+name = "union"
+description = "KDE Union Theme"
+requires = ["qt6-qml", "kf6"]
+
+[libraries]
+files = ["libUnion*"]
+
+[files.resources]
+ro = ["/usr/share/kstyle", "/usr/share/union"]

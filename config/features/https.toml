@@ -2,5 +2,5 @@ name = "https"
 description = "Give applications access to HTTPS"
 requires = ["network"]
 
-[ipc.ports]
+[ipc.network]
 connect = [443]

@@ -43,18 +43,24 @@ impl Args {
             match self.name {
                 // Get Profile/Binary information depending on a path.
                 Some(name) => {
+                    let urls = syscalls::with_conn(|conn| -> Result<_> {
+                        let tx = conn.transaction()?;
+                        let urls = syscalls::get_urls(&tx, &name);
+                        tx.commit()?;
+                        Ok(urls)
+                    })?;
+
                     let calls: Set<i32> = if name.contains('/') {
-                        syscalls::CONNECTION.with_borrow_mut(|conn| -> Result<_> {
+                        syscalls::with_conn(|conn| -> Result<_> {
                             let tx = conn.transaction()?;
                             let calls = syscalls::get_binary_syscalls(&tx, &name)?;
                             tx.commit()?;
                             Ok(calls)
                         })?
                     } else {
-                        let (syscalls, _) = syscalls::get_calls(&name, &Set::default());
+                        let (syscalls, _) = syscalls::get_calls(&name, &Set::default(), None);
                         syscalls.into_iter().collect()
                     };
-
                     let mut syscalls = calls
                         .into_iter()
                         .filter_map(|e| Syscall::get_name(e).ok())
@@ -62,15 +68,16 @@ impl Args {
 
                     syscalls.sort();
                     println!(
-                        "{} => {}",
+                        "{} =>\n\tCALLS: {}\n\tURLS: {}",
                         style(name).italic().magenta(),
-                        style(syscalls.join(" ")).bold()
+                        style(syscalls.join(" ")).bold(),
+                        urls.into_iter().collect::<Vec<_>>().join(" ")
                     );
                 }
 
                 // Get information on everything in the database.
                 None => {
-                    syscalls::CONNECTION.with_borrow_mut(|conn| -> Result<()> {
+                    syscalls::with_conn(|conn| -> Result<()> {
                         let tx = conn.transaction()?;
 
                         // Profile info.
@@ -91,12 +98,25 @@ impl Args {
                                 .flatten()
                                 .collect();
 
+                            let urls: Vec<_> =
+                                syscalls::get_urls(&tx, &profile).into_iter().collect();
+                            let blocked: Vec<_> =
+                                syscalls::denied_urls(&tx, &profile).into_iter().collect();
+
                             println!("{}:", style(profile).italic().magenta());
+                            println!("\tBinaries:");
                             for binary in binaries {
-                                println!("\t - {}", style(binary).italic());
+                                println!("\t\t - {}", style(binary).italic());
+                            }
+                            println!("\tPermitted URLs:");
+                            for url in urls {
+                                println!("\t\t - {}", style(url).underlined().green());
+                            }
+                            println!("\tBlocked URLs:");
+                            for url in blocked {
+                                println!("\t\t - {}", style(url).underlined().red());
                             }
                         }
-                        println!("{}", style("================").bold());
 
                         // Binary information.
                         println!("{}", style("\n=== Binaries ===").bold());
@@ -114,7 +134,6 @@ impl Args {
                                 println!();
                             }
                         }
-                        println!("{}", style("================").bold());
                         Ok(())
                     })?;
                 }

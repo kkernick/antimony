@@ -1,19 +1,29 @@
-//! A SECCOMP Notify application that stores syscall information in a `SQLite`.
-//! Database to be used for profile generation.
+//! A SECCOMP Notify application that stores syscall information in a `SQLite`
+//! database, to be used for profile generation.
+//!
+//! It also captures networking information and stores that.
+//!
+//! The monitor accepts seccomp-notify FDs over a Unix socket (sent by the
+//! sandboxed launcher), mediates the flagged syscalls, and persists any
+//! newly observed syscall/binary pairs — and, in network mode, any
+//! user-approved hosts — into the profile database.
+//!
+//! The monitor does not run with effective privileges; you must pass a FD
+//! in the --fd argument and capture the `Packet`s, and store them as needed.
 #![allow(unused_crate_dependencies)]
 
 use antimony::shared::{
-    self, Set, ThreadMap, create_parent,
-    env::{DATA_HOME, SESSION_BUS},
-    find::{DirType, recursive_crawl},
-    profile::seccomp::SeccompPolicy,
+    self, Map, Set, create_parent,
+    env::SESSION_BUS,
+    network::{self, NetworkCall},
+    profile::seccomp::SeccompPolicy as Policy,
     stream::receive_fd,
     syscalls, utility,
 };
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
-use dashmap::mapref::one::RefMut;
 use heck::ToTitleCase;
+use log::{error, warn};
 use nix::{
     errno::Errno,
     libc::{EPERM, PR_SET_SECCOMP},
@@ -30,24 +40,40 @@ use nix::{
     },
     unistd::Pid,
 };
-use rusqlite::Transaction;
+use parking_lot::ReentrantMutex;
 use seccomp::{notify::Pair, syscall::Syscall};
 use signal_hook::{consts, flag};
 use spawn::{Spawner, StreamMode};
 use std::{
     fs, io,
     os::{
-        fd::{AsFd, AsRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
         unix::net::UnixListener,
     },
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
     time::Duration,
 };
+use user::Mode;
+
+/// The `prctl` syscall number
+#[allow(clippy::unwrap_used, reason = "We need the PRCTL syscall.")]
+static PRCTL: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("prctl").unwrap());
+
+/// The `seccomp` syscall number
+#[allow(
+    clippy::unwrap_used,
+    reason = "If you don't have SECCOMP you can't use the monitor."
+)]
+static SECCOMP: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("seccomp").unwrap());
+
+/// The `fchmod` syscall number
+#[allow(clippy::unwrap_used, reason = "We need the FCHMOD syscall.")]
+static FCHMOD: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("fchmod").unwrap());
 
 #[derive(Parser, Default)]
 #[command(name = "Antimony-Monitor")]
@@ -66,75 +92,30 @@ pub struct Cli {
     /// In Permissive Mode, all syscalls are saved immediately.
     /// In Notify Mode, the `notify` crate is used to prompt the user.
     #[arg(short, long)]
-    pub mode: SeccompPolicy,
+    pub mode: Option<Policy>,
 
     /// Whether to spawn an auditor thread.
     #[arg(short, long, default_value_t = false)]
     pub audit: bool,
+
+    /// Monitor and notify for network requests.
+    #[arg(short, long)]
+    pub network: Option<Policy>,
+
+    #[arg(long, alias = "allow-url", value_delimiter = ' ', num_args = 1..)]
+    pub allow_urls: Option<Vec<String>>,
+
+    #[arg(long, alias = "deny-url", value_delimiter = ' ', num_args = 1..)]
+    pub deny_urls: Option<Vec<String>>,
+
+    /// A FD to communicate with a privileged process capable of writing packets to the database.
+    #[arg(short, long)]
+    pub fd: i32,
 }
 
-/// Update the syscalls used by a binary.
-fn update_binary<'a, T: Iterator<Item = &'a i32>>(
-    tx: &Transaction,
-    binary: &str,
-    syscalls: T,
-) -> Result<()> {
-    let binary_id = syscalls::insert_binary(tx, binary)?;
-
-    let mut insert_syscall = tx.prepare("INSERT OR IGNORE INTO syscalls (name) VALUES (?1)")?;
-    let mut get_syscall_id = tx.prepare("SELECT id FROM syscalls WHERE name = ?1")?;
-    let mut insert_link = tx
-        .prepare("INSERT OR IGNORE INTO binary_syscalls (binary_id, syscall_id) VALUES (?1, ?2)")?;
-
-    for syscall in syscalls {
-        insert_syscall.execute([syscall])?;
-        let syscall_id: i64 = get_syscall_id.query_row([syscall], |row| row.get(0))?;
-        insert_link.execute([&binary_id, &syscall_id])?;
-    }
-
-    Ok(())
-}
-
-/// Update the binaries used by a profile.
-fn update_profile<'a, T: Iterator<Item = &'a str>>(
-    tx: &Transaction,
-    profile: &str,
-    binaries: T,
-) -> Result<()> {
-    let profile_id = syscalls::insert_profile(tx, profile)?;
-    for binary_name in binaries {
-        let binary_id = syscalls::binary_id(tx, binary_name)?;
-        tx.execute(
-            "INSERT OR IGNORE INTO profile_binaries (profile_id, binary_id) VALUES (?1, ?2)",
-            (profile_id, binary_id),
-        )?;
-    }
-    Ok(())
-}
-
-/// Commit the new data immediately, or defer to process tear down.
-/// Note that if deferring, there is a chance that the process is
-/// killed before it can store the result.
-///
-/// This usually happens as a result of setuid privilege mismatch.
-fn commit_or_defer(profile: &str, path: &str, call: i32, mut entry: RefMut<'_, String, Set<i32>>) {
-    let commit: Result<()> = syscalls::CONNECTION.with_borrow_mut(|conn| {
-        let tx = conn.transaction()?;
-        update_binary(&tx, path, [call].iter())?;
-        update_profile(&tx, profile, [path].into_iter())?;
-        tx.commit()?;
-        println!(
-            "{path} => {}",
-            Syscall::get_name(call).unwrap_or_else(|_| format!("{call}"))
-        );
-        Ok(())
-    });
-
-    if let Err(e) = commit {
-        println!("Pending commit (Direct commit failed with {e}");
-        entry.insert(call);
-    }
-}
+// ---------------------------------------------------------------------------
+// Poll / audit plumbing
+// ---------------------------------------------------------------------------
 
 /// Poll with a 100 milliseconds time out.
 ///
@@ -173,7 +154,7 @@ pub fn poll_timeout(poll_fd: &mut [PollFd<'_>; 1], term: &Arc<AtomicBool>) -> Re
 pub fn audit_reader(
     profile: String,
     term: Arc<AtomicBool>,
-    log: Arc<ThreadMap<String, Set<i32>>>,
+    db_fd: Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<()> {
     const BUFFER_SIZE: usize = 4096;
 
@@ -191,7 +172,7 @@ pub fn audit_reader(
     println!("Listening to Audit.");
     let mut buf = vec![0u8; BUFFER_SIZE];
 
-    let allow = Arc::new(ThreadMap::<String, Set<i32>>::default());
+    let mut allow = Map::<String, Set<i32>>::default();
     let mut poll_fd = [PollFd::new(sock_fd.as_fd(), PollFlags::POLLIN)];
 
     while !term.load(Ordering::Relaxed) {
@@ -246,12 +227,13 @@ pub fn audit_reader(
                             continue;
                         }
 
-                        commit_or_defer(
-                            &profile,
-                            &exe,
-                            syscall,
-                            log.entry(exe.clone()).or_default(),
-                        );
+                        syscalls::send_packet(
+                            profile.clone(),
+                            exe.clone(),
+                            Some(syscall),
+                            true,
+                            &db_fd,
+                        )?;
                         allow.entry(exe).or_default().insert(syscall);
                     }
                 }
@@ -266,42 +248,126 @@ pub fn audit_reader(
     Ok(())
 }
 
+/// The verdict we send back on the notify fd for a network syscall.
+pub enum Verdict {
+    Save,
+
+    /// Execute the syscall
+    Allow,
+
+    /// Return -EPERM to the child.
+    Deny,
+}
+
 /// Notify the user when a new syscall is used.
 ///
 /// ## Errors
 /// If the process cannot be spawned.
-pub fn notify(profile: &str, call: i32, path: &Path) -> Result<String> {
+pub fn notify(
+    profile: &str,
+    call: i32,
+    path: &Path,
+    pid: u32,
+    mode: &mut Policy,
+) -> Result<Verdict> {
     let name = Syscall::get_name(call)?;
 
     let out = Spawner::abs(utility("notify"))
-    .args([
-        "--title",
-        &format!(
-            "Syscall Request: {} => {}",
-            profile.to_title_case(),
-            name.to_title_case()
-        ),
-        "--body",
-        &format!(
-            "The program <i>{}</i> attempted to use the syscall <b>{name}</b> within profile {profile}, which is not registered in its policy. What would you like to do?",
-            path.to_string_lossy()
-        ),
-        "--timeout", "30000",
-        "--action", "All=Save All",
-        "--action", "Once=Allow",
-        "--action", "Deny",
-        "--action", "Kill",
-        "--action", "Save"
-    ])
-    .mode(user::Mode::Real)
-    .output(StreamMode::Pipe)
-    .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
-    .spawn()?.output_all()?;
-    Ok(out.trim().to_owned())
+        .args([
+            "--title",
+            &format!(
+                "Syscall Request: {} => {}",
+                profile.to_title_case(),
+                name.to_title_case()
+            ),
+            "--body",
+            &format!(
+                "The program <i>{}</i> attempted to use the syscall <b>{name}</b> within profile {profile}, which is not registered in its policy. What would you like to do?",
+                path.to_string_lossy()
+            ),
+            "--timeout", "30000",
+            "--action", "All=Save All",
+            "--action", "Allow",
+            "--action", "Deny",
+            "--action", "Kill",
+            "--action", "Save"
+        ])
+        .mode(Mode::Real)
+        .output(StreamMode::Pipe)
+        .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
+        .spawn()?.output_all()?;
+    Ok(match out.trim() {
+        "All" => {
+            *mode = Policy::Permissive;
+            Verdict::Save
+        }
+        "Save" => Verdict::Save,
+        "Allow" => Verdict::Allow,
+        "Kill" => {
+            // Kill the offending process without recourse.
+            #[allow(clippy::cast_possible_wrap)]
+            let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
+
+            // Let the others clean up.
+            if let Err(e) = kill(Pid::from_raw(0), SIGTERM) {
+                bail!("Failed to kill child: {e}");
+            }
+            Verdict::Deny
+        }
+        _ => Verdict::Deny,
+    })
 }
 
-/// A thread worker for listening on the Kernel FD, and storing data on used syscalls
-/// and binaries.
+/// Prompt the user for an unapproved host and act on the answer.
+///
+/// ## Errors
+///
+/// If we fail to notify the user, or send the packet.
+pub fn network_notify(
+    profile: &str,
+    name: &str,
+    hosts: &mut Set<String>,
+    blocked: &mut Set<String>,
+    db_fd: &Arc<ReentrantMutex<OwnedFd>>,
+) -> Result<Verdict> {
+    #[rustfmt::skip]
+    let handle = Spawner::abs(utility("notify"))
+        .mode(Mode::Real)
+        .output(StreamMode::Pipe)
+        .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
+        .args([
+        "--title", &format!("Network Request: {} => {}", profile.to_title_case(), name),
+        "--body",&format!("The profile <i>{profile}</i> attempted to connect to <b>{name}</b>, which is not registered in its policy. What would you like to do?"),
+        "--timeout", "30000",
+        "--action", "Save",
+        "--action", "Allow",
+        "--action", "Deny",
+        "--action", "Never"
+        ]);
+
+    Ok(match handle.spawn()?.output_all()?.trim() {
+        "Save" => Verdict::Save,
+        "Allow" | "Once" => Verdict::Allow,
+        "Deny" => Verdict::Deny,
+        "Never" => {
+            blocked.insert(name.to_owned());
+            syscalls::send_packet(profile.to_owned(), name.to_owned(), None, false, db_fd)?;
+            Verdict::Deny
+        }
+        wildcard if wildcard.starts_with('*') => {
+            hosts.insert(wildcard.to_owned());
+            syscalls::send_packet(profile.to_owned(), wildcard.to_owned(), None, true, db_fd)?;
+            Verdict::Allow
+        }
+        _ => Verdict::Deny,
+    })
+}
+
+/// A thread worker for listening on the Kernel FD, and storing data on used
+/// syscalls and binaries.
+///
+/// Any hosts already saved for the profile are pre-loaded into the session
+/// allow-list, so previously approved hosts are permitted without prompting.
 ///
 /// ## Errors
 /// If a notify pair cannot be created.
@@ -310,29 +376,31 @@ pub fn notify(profile: &str, call: i32, path: &Path) -> Result<String> {
     clippy::cast_possible_wrap,
     clippy::cast_possible_truncation,
     clippy::invalid_upcast_comparisons,
-    clippy::too_many_lines
-)]
-#[allow(
-    clippy::unwrap_used,
-    clippy::missing_panics_doc,
-    reason = "If you do not have the seccomp syscall you cannot use this utility."
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "Shut up, clippy."
 )]
 pub fn notify_reader(
     term: Arc<AtomicBool>,
-    stats: Arc<ThreadMap<String, Set<i32>>>,
     fd: OwnedFd,
     name: String,
-    ask: AtomicBool,
+    mut mode: Option<Policy>,
+    network: Option<Policy>,
+    mut allowed: Set<String>,
+    mut denied: Set<String>,
+    db_fd: Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<()> {
-    // Things the user has already denied, and which we shouldn't prompt again.
-    let deny = Arc::new(ThreadMap::<String, Set<i32>>::default());
+    // Allowed syscalls
+    let mut allow_calls = Map::<_, Set<_>>::default();
 
-    // Same for deny, but vice versa.
-    let allow = Arc::new(ThreadMap::<String, Set<i32>>::default());
+    // Denied syscalls
+    let mut deny_calls = Map::<_, Set<_>>::default();
 
-    // Whether we should ask the user via Notify, or just save them via Permissive.
-    // If the user selects "Save All," this mode can change during execution.
-    let ask = Arc::new(ask);
+    // Connection FDs for tracking network calls.
+    let mut fds = Map::<_, Set<_>>::default();
+
+    // Saved syscalls that don't need to be notified for again.
+    let mut saved = Map::<String, Set<i32>>::default();
 
     let mut poll_fd = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
 
@@ -351,162 +419,273 @@ pub fn notify_reader(
 
         // New pair for each loop, since we don't want to mediate access.
         let pair = Pair::new()?;
-        let stats_clone = Arc::clone(&stats);
 
         match pair.recv(fd.as_raw_fd()) {
             Ok(Some(())) => {
-                let log = Arc::clone(&stats_clone);
-                let deny_clone = Arc::clone(&deny);
-                let allow_clone = Arc::clone(&allow);
-                let ask_clone = Arc::clone(&ask);
-                let raw = fd.as_raw_fd();
-                let profile_name = name.clone();
+                let result = pair.reply_mut(fd.as_raw_fd(), |req, resp| {
+                    // Get the binary name
+                    let pid = req.pid;
+                    let exe_path = match fs::read_link(format!("/proc/{pid}/exe")) {
+                        Ok(path) => Some(path),
+                        Err(e) => {
+                            println!("Invalid exe at PID {pid}: {e}");
+                            None
+                        }
+                    };
 
-                // Spawn a handler.
-                rayon::spawn(move || {
-                    // Reply to the thread. Our handler just gets the name of the executable,
-                    // resolves the syscall name, and permits the request.
-                    let result = pair.reply(raw, |req, resp| {
-                        // Get the binary name
-                        let pid = req.pid;
-                        let exe_path = match fs::read_link(format!("/proc/{pid}/exe")) {
-                            Ok(path) => Some(path),
-                            Err(e) => {
-                                println!("Invalid exe at PID {pid}: {e}");
-                                None
-                            }
-                        };
+                    resp.val = 0;
+                    resp.error = 0;
+                    resp.flags = 1;
 
-                        // Get the name of the binary.
-                        if let Some(exe_path) = exe_path {
-                            let path = exe_path.to_string_lossy().into_owned();
+                    let call = req.data.nr;
+                    let args = req.data.args;
 
-                            // Get the syscall name
-                            let call = req.data.nr;
+                    if let Some(network) = network
+                        && let Some(net_call) = NetworkCall::new(call)
+                    {
+                        if let Err(e) = network::sweep_pending_recv(pid) {
+                            warn!("Failed to sweep previous connections: {e}");
+                        }
 
-                            // Perform saved actions if the user has already encountered
-                            // it.
-                            if let Some(value) = deny_clone.get(&path)
-                                && value.contains(&call)
-                            {
-                                resp.error = -EPERM;
-                                resp.flags = 0;
-                                return;
-                            }
+                        if let Some(i) = net_call.index() {
+                            #[allow(clippy::wildcard_imports)]
+                            let mut res = || -> Result<()> {
+                                use antimony::shared::network::*;
 
-                            if let Some(value) = allow_clone.get(&path)
-                                && value.contains(&call)
-                            {
-                                resp.val = 0;
-                                resp.error = 0;
-                                resp.flags = 1;
-                                return;
-                            }
+                                let net_fd = args[0];
+                                let destinations = net_call.destinations(pid, &args, i)?;
+                                let has_dns_destination =
+                                    destinations.iter().flatten().any(|dest| dest.port() == 53);
+                                if has_dns_destination {
+                                    fds.entry(pid).or_default().insert(net_fd);
+                                }
 
-                            // Add new values.
-                            #[allow(irrefutable_let_patterns)]
-                            if let entry = log.entry(path.clone()).or_default()
-                                && !entry.contains(&call)
-                            {
-                                let commit = if ask_clone.load(Ordering::Relaxed) {
-                                    let mut commit = false;
-                                    match notify(&profile_name, call, &exe_path) {
-                                        Ok(result) => {
-                                            resp.val = 0;
-                                            resp.error = 0;
-                                            resp.flags = 1;
+                                let on_dns_fd =
+                                    fds.get(&pid).is_some_and(|fds| fds.contains(&net_fd));
+                                let should_inspect_dns = on_dns_fd || has_dns_destination;
 
-                                            if !result.is_empty() {
-                                                match result.as_str() {
-                                                    "All" => {
-                                                        commit = true;
-                                                        ask_clone.store(false, Ordering::Relaxed);
-                                                    }
-                                                    "Save" => commit = true,
-                                                    "Allow" => {
-                                                        allow_clone
-                                                            .entry(path.clone())
-                                                            .or_default()
-                                                            .insert(call);
-                                                    }
-                                                    "Deny" => {
-                                                        resp.error = -EPERM;
-                                                        resp.flags = 0;
-                                                        deny_clone
-                                                            .entry(path.clone())
-                                                            .or_default()
-                                                            .insert(call);
-                                                    }
-                                                    "Kill" => {
-                                                        // Kill the offending process without recourse.
-                                                        let _ = kill(
-                                                            Pid::from_raw(pid as i32),
-                                                            SIGKILL,
-                                                        );
+                                if should_inspect_dns
+                                    && let Some(names) = net_call.names(pid, &args)
+                                {
+                                    for qname in names {
+                                        let qname = qname.trim_end_matches('.').to_lowercase();
+                                        let verdict = if let Some(allowed) =
+                                            host_allowed(&allowed, &denied, &qname, &destinations)
+                                        {
+                                            if allowed {
+                                                continue;
+                                            }
+                                            Verdict::Deny
+                                        } else {
+                                            match network {
+                                                Policy::Enforcing => Ok(Verdict::Deny),
+                                                Policy::Disabled => Ok(Verdict::Allow),
+                                                Policy::Permissive => Ok(Verdict::Save),
+                                                Policy::Notifying => network_notify(
+                                                    &name,
+                                                    &qname,
+                                                    &mut allowed,
+                                                    &mut denied,
+                                                    &db_fd,
+                                                ),
+                                            }?
+                                        };
 
-                                                        // Let the others clean up.
-                                                        if let Err(e) =
-                                                            kill(Pid::from_raw(0), SIGTERM)
-                                                        {
-                                                            println!("Failed to kill child: {e}");
-                                                        }
-                                                    }
-                                                    e => println!("Unrecognized option: {e}"),
+                                        match verdict {
+                                            Verdict::Allow => {
+                                                allowed.insert(qname);
+                                            }
+                                            Verdict::Save => {
+                                                allowed.insert(qname.clone());
+                                                if let Err(e) = syscalls::send_packet(
+                                                    name.clone(),
+                                                    qname,
+                                                    None,
+                                                    true,
+                                                    &db_fd,
+                                                ) {
+                                                    error!("Failed to save to DB: {e}");
                                                 }
                                             }
+
+                                            Verdict::Deny => {
+                                                resp.error = -EPERM;
+                                                resp.flags = 0;
+                                                return Ok(());
+                                            }
                                         }
-                                        Err(e) => println!("Failed to ask user: {e}"),
                                     }
-                                    commit
-                                } else {
-                                    true
+                                }
+
+                                // No destination means there is no new IP address to evaluate.
+                                // The DNS query, if present, has already been inspected above.
+                                let Some(dest) = destinations.into_iter().flatten().next() else {
+                                    return Ok(());
                                 };
 
-                                if commit {
-                                    commit_or_defer(&profile_name, &path, call, entry);
-                                    allow_clone.entry(path).or_default().insert(call);
+                                // Permission to query a hostname is not permission to talk to the
+                                // resolver itself.
+                                let qname = DNS
+                                    .get(&dest.ip())
+                                    .map_or_else(
+                                        || rdns(dest).unwrap_or_else(|| dest.to_string()),
+                                        |cached| cached.value().clone(),
+                                    )
+                                    .trim_end_matches('.')
+                                    .to_lowercase();
+
+                                let verdict =
+                                    match host_allowed(&allowed, &denied, &qname, &[Some(dest)]) {
+                                        Some(true) => return Ok(()),
+                                        Some(false) => Verdict::Deny,
+                                        None => match network {
+                                            Policy::Notifying => network_notify(
+                                                &name,
+                                                &qname,
+                                                &mut allowed,
+                                                &mut denied,
+                                                &db_fd,
+                                            )?,
+                                            Policy::Enforcing => Verdict::Deny,
+                                            Policy::Disabled => Verdict::Allow,
+                                            Policy::Permissive => Verdict::Save,
+                                        },
+                                    };
+
+                                match verdict {
+                                    Verdict::Allow => {
+                                        allowed.insert(qname);
+                                    }
+                                    Verdict::Save => {
+                                        allowed.insert(qname.clone());
+                                        if let Err(e) = syscalls::send_packet(
+                                            name.clone(),
+                                            qname,
+                                            None,
+                                            true,
+                                            &db_fd,
+                                        ) {
+                                            error!("Failed to save to DB: {e}");
+                                        }
+                                    }
+                                    Verdict::Deny => {
+                                        resp.error = -EPERM;
+                                        resp.flags = 0;
+                                    }
+                                }
+                                Ok(())
+                            };
+
+                            if let Err(e) = res() {
+                                error!("Failed to parse network call: {e}");
+                            }
+                        } else {
+                            network::record_pending_recv(pid, call, &args);
+                            return;
+                        }
+                    }
+
+                    // Get the name of the binary.
+                    if let Some(mode) = &mut mode
+                        && let Some(exe_path) = exe_path
+                    {
+                        let path = exe_path.to_string_lossy().into_owned();
+
+                        // Perform saved actions if the user has already encountered
+                        // it.
+                        if let Some(value) = deny_calls.get(&path)
+                            && value.contains(&call)
+                        {
+                            resp.error = -EPERM;
+                            resp.flags = 0;
+                            return;
+                        }
+
+                        if let Some(value) = allow_calls.get(&path)
+                            && value.contains(&call)
+                        {
+                            return;
+                        }
+
+                        // Add new values.
+                        if let entry = saved.entry(path.clone()).or_default()
+                            && !entry.contains(&call)
+                        {
+                            if network.is_some()
+                                && let Ok(calls) = syscalls::with_conn(|conn| {
+                                    syscalls::get_binary_syscalls(conn, &path)
+                                })
+                                && calls.contains(&call)
+                            {
+                                allow_calls.entry(path).or_default().insert(call);
+                                return;
+                            }
+
+                            let decision = match *mode {
+                                Policy::Notifying => {
+                                    match notify(&name, call, &exe_path, pid, mode) {
+                                        Ok(verdict) => verdict,
+                                        Err(e) => {
+                                            println!("Failed to notify: {e}");
+                                            Verdict::Allow
+                                        }
+                                    }
+                                }
+                                Policy::Enforcing => Verdict::Deny,
+                                Policy::Permissive => Verdict::Save,
+                                Policy::Disabled => Verdict::Allow,
+                            };
+
+                            match decision {
+                                Verdict::Deny => {
+                                    resp.error = -EPERM;
+                                    resp.flags = 0;
+                                    deny_calls.entry(path).or_default().insert(call);
+                                }
+                                Verdict::Save => {
+                                    if let Err(e) = syscalls::send_packet(
+                                        name.clone(),
+                                        path.clone(),
+                                        Some(call),
+                                        true,
+                                        &db_fd,
+                                    ) {
+                                        error!("Failed to send packet to update database: {e}");
+                                    }
+                                    allow_calls.entry(path).or_default().insert(call);
+                                }
+                                Verdict::Allow => {
+                                    allow_calls.entry(path).or_default().insert(call);
                                 }
                             }
                         }
+                    }
 
-                        let call = req.data.nr;
-                        let args = req.data.args;
+                    // If a SECCOMP Policy is installed with a higher precedence than
+                    // ours (NOTIFY is pretty low), it will replace the filter, and deny
+                    // us access to the syscalls.
+                    //
+                    // So, we lie and pretend the filter was applied, without actually doing
+                    // anything. Chromium/Electron, for some reason, do not use seccomp_api_get
+                    // to determine features, but instead send null pointers to test capabilities.
+                    // We handle both cases, and only ignore filters that would have actually worked.
+                    if ((call == *PRCTL && args[0] == PR_SET_SECCOMP as u64) || call == *SECCOMP)
+                        && args[2] != 0
+                    {
+                        println!("Ignoring SECCOMP request");
+                        resp.flags = 0;
 
-                        resp.val = 0;
-                        resp.error = 0;
-                        resp.flags = 1;
-
-                        // If a SECCOMP Policy is installed with a higher precedence than
-                        // ours (NOTIFY is pretty low), it will replace the filter, and deny
-                        // us access to the syscalls.
-                        //
-                        // So, we lie and pretend the filter was applied, without actually doing
-                        // anything. Chromium/Electron, for some reason, do not use seccomp_api_get
-                        // to determine features, but instead send null pointers to test capabilities.
-                        // We handle both cases, and only ignore filters that would have actually worked.
-                        if ((call == syscalls::get_num("prctl").unwrap()
-                            && args[0] == PR_SET_SECCOMP as u64)
-                            || call == syscalls::get_num("seccomp").unwrap())
-                            && args[2] != 0
-                        {
-                            println!("Ignoring SECCOMP request");
-                            resp.flags = 0;
-
-                        // Chromium/Electron use this to test that SECCOMP works.
-                        } else if call == syscalls::get_num("fchmod").unwrap()
-                            && args[0] as i32 == -1
-                            && args[1] == 0o7777
-                        {
-                            println!("Injected fchmod => EPERM");
-                            resp.error = -EPERM;
-                            resp.flags = 0;
-                        }
-                    });
-
-                    if let Err(e) = result {
-                        println!("Failed to reply: {e}");
+                    // Chromium/Electron use this to test that SECCOMP works.
+                    } else if call == *FCHMOD && args[0] as i32 == -1 && args[1] == 0o7777 {
+                        println!("Injected fchmod => EPERM");
+                        resp.error = -EPERM;
+                        resp.flags = 0;
                     }
                 });
+
+                if let Err(e) = result {
+                    println!("Failed to reply: {e}");
+                }
             }
             Ok(None) => continue,
             Err(e) => {
@@ -521,12 +700,9 @@ pub fn notify_reader(
 /// Receive and Respond to Notify Requests.
 #[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
-    user::set(user::Mode::Real)?;
-
     let cli = Cli::parse();
     notify::init()?;
     notify::set_notifier(Box::new(shared::logger))?;
-    user::set(user::Mode::Real)?;
 
     // All binaries use the same monitor for a profile (i.e. proxy and sandbox)
     let monitor_path = PathBuf::from(cli.instance).join("monitor");
@@ -534,33 +710,18 @@ fn main() -> Result<()> {
     create_parent(monitor_path.as_path())?;
     let listener = UnixListener::bind(&monitor_path)?;
 
-    println!(
-        "SECCOMP Monitor Started! ({} using {})",
-        cli.profile, cli.mode
-    );
-
-    // Set up the socket. We run this as the user.
-
-    // Ensure that we can record syscall info after the attached process dies.
+    let db_fd = Arc::new(ReentrantMutex::new(unsafe { OwnedFd::from_raw_fd(cli.fd) }));
     let term = Arc::new(AtomicBool::new(false));
-    flag::register(consts::SIGTERM, Arc::clone(&term))?;
     flag::register(consts::SIGINT, Arc::clone(&term))?;
-
-    // Shared DashSet for stats.
-    let stats = ThreadMap::default();
 
     // We don't care about cleaning up audit thread, but it needs to stick around
     let _audit = if cli.audit {
-        let audit = stats
-            .entry("audit".to_owned())
-            .or_insert_with(|| Arc::new(ThreadMap::default()))
-            .clone();
-
         println!("Spawning audit reader");
         let audit_term = Arc::clone(&term);
         let profile_clone = cli.profile.clone();
+        let db_clone = Arc::clone(&db_fd);
         Some(thread::spawn(move || {
-            audit_reader(profile_clone, audit_term, audit)
+            audit_reader(profile_clone, audit_term, db_clone)
         }))
     } else {
         None
@@ -572,18 +733,29 @@ fn main() -> Result<()> {
             Ok(Some((fd, name))) => {
                 println!("New connection established with {name}!");
                 let term_clone = Arc::clone(&term);
-                let profile = stats
-                    .entry(name.clone())
-                    .or_insert_with(|| Arc::new(ThreadMap::default()))
-                    .clone();
-
+                let db_clone = Arc::clone(&db_fd);
+                let allowed = cli
+                    .allow_urls
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
+                let denied = cli
+                    .deny_urls
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
                 thread::spawn(move || {
                     notify_reader(
                         term_clone,
-                        profile,
                         fd,
                         name,
-                        AtomicBool::new(cli.mode == SeccompPolicy::Notifying),
+                        cli.mode,
+                        cli.network,
+                        allowed,
+                        denied,
+                        db_clone,
                     )
                 });
             }
@@ -598,89 +770,5 @@ fn main() -> Result<()> {
 
     // Notify the threads to quit
     term.store(true, Ordering::Relaxed);
-    if !stats.is_empty() {
-        let write = || -> Result<()> {
-            println!("Writing stats");
-
-            // Grab a connection (Permission is handled via the call)
-            syscalls::CONNECTION.with_borrow_mut(|conn| -> Result<()> {
-                println!("Storing syscall data.");
-                let tx = conn.transaction()?;
-
-                // Make sure the binary is either in the profile's persist home, or
-                // exists.
-                let binary_exist = |path: &str| -> Result<bool> {
-                    Ok(if path.starts_with("/home/antimony") {
-                        let name = if let Some(i) = path.rfind('/')
-                            && let Some(i) = i.checked_add(1)
-                        {
-                            &path[i..]
-                        } else {
-                            path
-                        };
-
-                        let mut crawled =
-                            recursive_crawl(&DATA_HOME.join("antimony").to_string_lossy(), None)?;
-                        crawled
-                            .remove(&DirType::File)
-                            .is_some_and(|files| files.contains(name))
-                    } else if path.ends_with("flatpak-spawn") {
-                        true
-                    } else {
-                        Path::new(&path).exists()
-                    })
-                };
-
-                for (name, stats) in stats {
-                    // Collect and insert syscall sets
-                    let binaries: Set<String> = stats
-                        .iter_mut()
-                        .filter_map(|mut entry| {
-                            let binary = entry.key().clone();
-                            let syscalls = entry.value_mut();
-
-                            if syscalls.is_empty() {
-                                return None;
-                            }
-
-                            if matches!(binary_exist(&binary), Ok(true)) {
-                                // Insert into db using the transaction
-                                if let Err(e) = update_binary(&tx, &binary, syscalls.iter()) {
-                                    println!("DB insert failed for {binary}: {e}");
-                                    return None;
-                                }
-
-                                if binary.contains("strace") {
-                                    None
-                                } else {
-                                    Some(binary)
-                                }
-                            } else {
-                                println!("Ignoring ephemeral binary {binary}");
-                                None
-                            }
-                        })
-                        .collect();
-
-                    if name != "audit" && !binaries.is_empty() {
-                        println!("Updating {name}");
-                        update_profile(&tx, &name, binaries.iter().map(String::as_str))
-                            .with_context(|| "Updating profile")?;
-                    }
-                }
-
-                // Commit and flush.
-                tx.commit()?;
-                conn.pragma_update(None, "wal_checkpoint", "TRUNCATE")?;
-                Ok(())
-            })
-        };
-
-        if write().is_err() {
-            println!(
-                "Failed to commit syscall data. The monitor may have insufficient privilege to update the database."
-            );
-        }
-    }
     Ok(())
 }

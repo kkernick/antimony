@@ -3,5 +3,5 @@ features = ["network"]
 [home]
 policy = "Enabled"
 
-[ipc.ports]
+[ipc.network]
 bind = [22000, 8384]

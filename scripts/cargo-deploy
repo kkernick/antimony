@@ -77,7 +77,7 @@ $exec refresh --hard --dry
 
 sudo chown -R antimony:antimony /usr/share/antimony
 
-sudo setcap cap_audit_read+ep /usr/share/antimony/utilities/antimony-monitor
+sudo setcap cap_sys_ptrace,cap_audit_read+ep /usr/share/antimony/utilities/antimony-monitor
 sudo setcap cap_sys_ptrace+ep /usr/share/antimony/utilities/antimony-dumper
 sudo setcap cap_fowner+ep /usr/share/antimony/utilities/antimony-writer
 

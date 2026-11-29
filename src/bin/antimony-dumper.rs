@@ -275,7 +275,7 @@ pub fn runner(args: RunArgs) -> Result<()> {
     if let Some(filter) = args.filter {
         filter
             .into_iter()
-            .filter_map(|name| get_num(&name))
+            .filter_map(|name| get_num(&name).ok())
             .for_each(|syscall| {
                 monitor.args_i(["--filter", &format!("{syscall}")]);
             });
