@@ -57,9 +57,8 @@ fn main() -> anyhow::Result<()> {
         } else {
             cache.as_str()
         };
-        if let Some((_, hash)) = name.split_once('-')
-            && let Some(cache_dir) = cache.strip_suffix(&format!("run/{name}"))
-        {
+        if let Some((_, hash)) = name.split_once('-') {
+            let cache_dir = cache.trim_suffix(&format!("run/{name}"));
             let profile = Path::new(cache_dir)
                 .join("profiles")
                 .join(hash)

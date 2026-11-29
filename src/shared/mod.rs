@@ -202,9 +202,7 @@ pub fn logger(record: &Record, level: Level) -> bool {
 /// Get where direct files should be placed.
 #[inline]
 pub fn direct_path(file: &str) -> PathBuf {
-    CACHE_DIR
-        .join(".direct")
-        .join(file.strip_prefix('/').unwrap_or(file))
+    CACHE_DIR.join(".direct").join(file.trim_prefix('/'))
 }
 
 #[cfg(debug_assertions)]

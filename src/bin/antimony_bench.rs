@@ -233,7 +233,7 @@ fn setup(cli: SetupArgs) -> Result<()> {
         .output(spawn::StreamMode::Pipe)
         .spawn()?
         .output_all()?;
-    let root = root.strip_suffix('\n').unwrap_or(&root);
+    let root = root.trim_suffix('\n');
     chdir(root)?;
 
     let term = Arc::new(AtomicBool::new(false));
@@ -313,7 +313,7 @@ fn setup(cli: SetupArgs) -> Result<()> {
             .new_privileges(true)
             .spawn()?
             .output_all()?;
-        let path = path.strip_suffix('\n').unwrap_or(&path);
+        let path = path.trim_suffix('\n');
         let antimony: String = path.to_owned() + "/antimony";
 
         #[rustfmt::skip]

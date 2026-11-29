@@ -44,7 +44,7 @@ fn main() -> Result<()> {
         .error(StreamMode::Discard)
         .spawn()?
         .output_all()?;
-    let root = root.strip_suffix('\n').unwrap_or(&root);
+    let root = root.trim_suffix('\n');
 
     let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| format!("{root}/target"));
 

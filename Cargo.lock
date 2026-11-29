@@ -423,14 +423,14 @@ dependencies = [
 [[package]]
 name = "notify"
 version = "1.0.0"
-source = "git+https://github.com/kkernick/notify#9c0592179d5140f38cadbfced46b5678a4406683"
+source = "git+https://github.com/kkernick/notify#c3714d893cc85940f9104edd416ca7b8177cd186"
 dependencies = [
  "clap",
  "console",
  "dbus",
  "heck",
  "log",
- "nix 0.31.4",
+ "nix 0.32.0",
  "parking_lot 0.12.5",
  "thiserror",
 ]

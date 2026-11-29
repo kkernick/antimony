@@ -269,7 +269,7 @@ fn parse(
                 binaries.extend(
                     header
                         .split(' ')
-                        .map(|token| token.strip_prefix("#!").unwrap_or(token).to_owned()),
+                        .map(|token| token.trim_prefix("#!").to_owned()),
                 );
 
                 if in_bin(&resolved) && !header.contains("python") {
@@ -518,7 +518,7 @@ pub fn walk_link(path: &Path, mut dirs: Set<PathBuf>) -> Set<PathBuf> {
         }
 
         if let Some(dir) = link.parent() {
-            let usr = Path::new("/usr").join(dir.strip_prefix("/").unwrap_or(dir));
+            let usr = Path::new("/usr").join(dir.trim_prefix("/"));
             if usr.exists() {
                 dirs.insert(usr);
             } else {
@@ -540,7 +540,7 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
     // Find all real roots, filtering out symlinks, and mount them.
     let mut roots = Set::default();
     for root in directories.iter() {
-        let root = root.strip_suffix('/').unwrap_or(root);
+        let root = root.trim_suffix('/');
         let path = Path::new(root);
         if let Ok(mut src) = fs::read_link(path) {
             if !src.is_absolute()

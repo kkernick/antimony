@@ -15,7 +15,7 @@ fn main() -> anyhow::Result<()> {
         .output(spawn::StreamMode::Pipe)
         .spawn()?
         .output_all()?;
-    let root = root.strip_suffix('\n').unwrap_or(&root);
+    let root = root.trim_suffix('\n');
 
     let path = Path::new(root).join("generated");
     create_path(path.as_path())?;

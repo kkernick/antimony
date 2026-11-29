@@ -14,11 +14,10 @@
 
 use antimony::shared::{
     self, Map, Set, create_parent,
-    env::SESSION_BUS,
     network::{self, NetworkCall},
     profile::seccomp::SeccompPolicy as Policy,
     stream::receive_fd,
-    syscalls, utility,
+    syscalls,
 };
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
@@ -43,7 +42,6 @@ use nix::{
 use parking_lot::ReentrantMutex;
 use seccomp::{notify::Pair, syscall::Syscall};
 use signal_hook::{consts, flag};
-use spawn::{Spawner, StreamMode};
 use std::{
     fs, io,
     os::{
@@ -58,7 +56,6 @@ use std::{
     thread,
     time::Duration,
 };
-use user::Mode;
 
 /// The `prctl` syscall number
 #[allow(clippy::unwrap_used, reason = "We need the PRCTL syscall.")]
@@ -271,32 +268,28 @@ pub fn notify(
     mode: &mut Policy,
 ) -> Result<Verdict> {
     let name = Syscall::get_name(call)?;
+    let out = notify::action(
+        format!(
+            "Syscall Request: {} => {}",
+            profile.to_title_case(),
+            name.to_title_case()
+        ),
+        format!(
+            "The program <i>{}</i> attempted to use the syscall <b>{name}</b> within profile {profile}, which is not registered in its policy. What would you like to do?",
+            path.to_string_lossy()
+        ),
+        Some(Duration::from_secs(30)),
+        None,
+        vec![
+            ("All", "Save All"),
+            ("Allow", "Allow"),
+            ("Deny", "Deny"),
+            ("Kill", "Kill"),
+            ("Save", "Save"),
+        ],
+    )?;
 
-    let out = Spawner::abs(utility("notify"))
-        .args([
-            "--title",
-            &format!(
-                "Syscall Request: {} => {}",
-                profile.to_title_case(),
-                name.to_title_case()
-            ),
-            "--body",
-            &format!(
-                "The program <i>{}</i> attempted to use the syscall <b>{name}</b> within profile {profile}, which is not registered in its policy. What would you like to do?",
-                path.to_string_lossy()
-            ),
-            "--timeout", "30000",
-            "--action", "All=Save All",
-            "--action", "Allow",
-            "--action", "Deny",
-            "--action", "Kill",
-            "--action", "Save"
-        ])
-        .mode(Mode::Real)
-        .output(StreamMode::Pipe)
-        .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
-        .spawn()?.output_all()?;
-    Ok(match out.trim() {
+    Ok(match out.as_str() {
         "All" => {
             *mode = Policy::Permissive;
             Verdict::Save
@@ -331,21 +324,15 @@ pub fn network_notify(
     db_fd: &Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<Verdict> {
     #[rustfmt::skip]
-    let handle = Spawner::abs(utility("notify"))
-        .mode(Mode::Real)
-        .output(StreamMode::Pipe)
-        .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
-        .args([
-        "--title", &format!("Network Request: {} => {}", profile.to_title_case(), name),
-        "--body",&format!("The profile <i>{profile}</i> attempted to connect to <b>{name}</b>, which is not registered in its policy. What would you like to do?"),
-        "--timeout", "30000",
-        "--action", "Save",
-        "--action", "Allow",
-        "--action", "Deny",
-        "--action", "Never"
-        ]);
+    let out = notify::action(
+        format!("Network Request: {} => {}", profile.to_title_case(), name),
+        format!("The profile <i>{profile}</i> attempted to connect to <b>{name}</b>, which is not registered in its policy. What would you like to do?"),
+        Some(Duration::from_secs(30)),
+        None,
+        vec![("Save", "Save"), ("Allow", "Allow"), ("Deny", "Deny"), ("Never", "Never")]
+    )?;
 
-    Ok(match handle.spawn()?.output_all()?.trim() {
+    Ok(match out.as_str() {
         "Save" => Verdict::Save,
         "Allow" | "Once" => Verdict::Allow,
         "Deny" => Verdict::Deny,

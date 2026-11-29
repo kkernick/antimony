@@ -146,7 +146,7 @@ fn parse_cache(filepath: &str) -> Result<Set<String>> {
 /// If the path cannot be resolved, or the file cannot be added to the SOF.
 #[inline]
 pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
-    let sof_path = sof.join(library.strip_prefix("/").unwrap_or(library));
+    let sof_path = sof.join(library.trim_prefix("/"));
     create_parent(sof_path.as_path())?;
 
     let path: Cow<'_, Path> = Cow::Owned(PathBuf::from(library));
@@ -172,7 +172,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
         // in the CACHE_DIR, hard links will work.
         let shared_path = &cache
             .join("shared")
-            .join(library.strip_prefix('/').unwrap_or(library));
+            .join(library.trim_prefix('/'));
 
         // Copy will always overwrite, so we need to check if it exists
         if !shared_path.exists()
@@ -221,7 +221,7 @@ pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
             handle.args_i([
                 "--symlink",
                 root.1,
-                root.0.strip_suffix('/').unwrap_or(root.0),
+                root.0.trim_suffix('/'),
             ]);
         }
     }
@@ -471,7 +471,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     let home = dir.starts_with("/home/");
 
                     if in_lib(dir.as_ref()) {
-                        let sof_path = sof.join(dir.strip_prefix('/').unwrap_or(&dir));
+                        let sof_path = sof.join(dir.trim_prefix('/'));
                         as_effective!({ create_path(sof_path.as_path()) })?;
                     } else if !home && let Some(policy) = info.policy {
                         update_policy(dir.as_str(), policy, allowed.clone());
