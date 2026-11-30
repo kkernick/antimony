@@ -139,4 +139,6 @@ If no response is provided to the Notification, Antimony will permit the Syscall
 >*Notify* should be used in between *Permissive* and *Enforcing*, where the majority of the Syscalls have already been stored in the former mode. Running a profile in *Notify* mode without any existing filter will send a torrent of notifications, often enough that the Desktop Environment may impose a cooldown.
 
 
+## Networking
 
+See [IPC](./IPC.md)

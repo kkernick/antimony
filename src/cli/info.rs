@@ -3,12 +3,14 @@
 
 use crate::shared::{
     Set,
+    landlock::{RO, RW, RX, WX},
     store::{Object, SYSTEM_STORE, USER_STORE},
     syscalls,
 };
 use anyhow::Result;
 use clap::ValueHint;
 use console::style;
+use landlock::ruleset::{Filesystem, Flag, Network, Scope};
 use seccomp::syscall::Syscall;
 use similar::{Algorithm, TextDiff};
 
@@ -31,15 +33,84 @@ pub struct Args {
     #[arg(short, long)]
     pub system: bool,
 
-    /// Display SECCOMP data. Overrides --feature, --system, and --diff.
+    /// Display SECCOMP data. Overrides all other options
     #[arg(long)]
     pub seccomp: bool,
+
+    /// Display Landlock compatibility. Overrides all other options
+    #[arg(long)]
+    pub landlock: bool,
 }
 
 impl Args {
     #[allow(clippy::too_many_lines)]
     pub fn run(self) -> Result<()> {
-        if self.seccomp {
+        if self.landlock {
+            let msg = |supported: bool, name: &str, at: &str, dt: &str| {
+                if supported {
+                    println!("{}: {at}", style(name).green());
+                } else {
+                    println!("{}: {dt}", style(name).red());
+                }
+            };
+
+            println!("{}", style("=== Path Restrictions ===").bold());
+            for (name, set) in [
+                ("RO", RO.as_slice()),
+                ("RW", RW.as_slice()),
+                ("RX", RX.as_slice()),
+                ("WX", WX.as_slice()),
+            ] {
+                msg(
+                    set.iter().all(|p| p.supported()),
+                    name,
+                    "All properties are supported on this kernel.",
+                    "One or more properties are unsupported on this kernel. Landlock may only be able to partially enforce this scheme!",
+                );
+            }
+            msg(
+                [Filesystem::MakeSock, Filesystem::Unix]
+                    .iter()
+                    .all(|p| p.supported()),
+                "Sockets",
+                "Landlock can enforce which socket paths the sandbox can connect to.",
+                "Landlock may be only able to partially enforce socket connection/creation.",
+            );
+
+            println!("{}", style("\n=== IPC Restrictions ===").bold());
+            msg(
+                [Scope::NoSignals, Scope::NoSockets]
+                    .iter()
+                    .all(|p| p.supported()),
+                "Scopes",
+                "Landlock can prevent communication to non-confined processes.",
+                "Landlock may be only able to partially deny communication to non-confined processes.",
+            );
+            msg(
+                [Network::BindTCP, Network::BindUDP]
+                    .iter()
+                    .all(|p| p.supported()),
+                "Port Binding",
+                "Landlock can enforce local port bindings.",
+                "Landlock may be only able to partially deny local port binding, either not at all, or only TCP",
+            );
+            msg(
+                [Network::ConnectTCP, Network::SendUDP]
+                    .iter()
+                    .all(|p| p.supported()),
+                "Port Connection",
+                "Landlock can enforce remote port connections.",
+                "Landlock may only be able to partially deny remote port connections, either not at all, or only TCP",
+            );
+
+            println!("{}", style("\n=== Flags ===").bold());
+            msg(
+                Flag::TSync.supported(),
+                "TSync",
+                "Landlock can enforce thread synchronization.",
+                "Landlock cannot enforce thread synchronization. This is unlikely to be a security issue, as the policy is enforced before the application is launched.",
+            );
+        } else if self.seccomp {
             match self.name {
                 // Get Profile/Binary information depending on a path.
                 Some(name) => {
@@ -138,92 +209,90 @@ impl Args {
                     })?;
                 }
             }
-            return Ok(());
-        }
-
-        let (table, kind) = if self.feature {
-            (Object::Feature, "feature")
         } else {
-            (Object::Profile, "profile")
-        };
+            let (table, kind) = if self.feature {
+                (Object::Feature, "feature")
+            } else {
+                (Object::Profile, "profile")
+            };
 
-        let info_dump = |name: &str| -> Option<String> {
-            let user = USER_STORE.borrow().fetch(name, table);
-            let system = SYSTEM_STORE.borrow().fetch(name, table);
+            let info_dump = |name: &str| -> Option<String> {
+                let user = USER_STORE.borrow().fetch(name, table);
+                let system = SYSTEM_STORE.borrow().fetch(name, table);
 
-            if let Ok(user) = user
-                && !self.system
-            {
-                if self.diff {
-                    if name != "default"
-                        && let Ok(system) = system
-                        && user != system
-                    {
-                        Some(
-                            TextDiff::configure()
-                                .algorithm(Algorithm::Patience)
-                                .diff_lines(&system, &user)
-                                .unified_diff()
-                                .to_string(),
-                        )
+                if let Ok(user) = user
+                    && !self.system
+                {
+                    if self.diff {
+                        if name != "default"
+                            && let Ok(system) = system
+                            && user != system
+                        {
+                            Some(
+                                TextDiff::configure()
+                                    .algorithm(Algorithm::Patience)
+                                    .diff_lines(&system, &user)
+                                    .unified_diff()
+                                    .to_string(),
+                            )
+                        } else {
+                            None
+                        }
+                    } else if system.is_err() {
+                        Some(format!("USER\n{user}"))
                     } else {
-                        None
+                        Some(user)
                     }
-                } else if system.is_err() {
-                    Some(format!("USER\n{user}"))
+                } else if let Ok(system) = system {
+                    if self.diff { None } else { Some(system) }
                 } else {
-                    Some(user)
+                    Some(format!("No such {kind}: name"))
                 }
-            } else if let Ok(system) = system {
-                if self.diff { None } else { Some(system) }
-            } else {
-                Some(format!("No such {kind}: name"))
-            }
-        };
+            };
 
-        let print = |name: &str, out: String| {
-            if out.starts_with("USER") {
-                println!(
-                    "\n{}",
-                    style(format!("=== {name} (User) ===")).bold().italic()
-                );
-            } else {
-                println!("\n{}", style(format!("=== {name} ===")).bold());
-            }
-
-            out.lines().for_each(|line| {
-                if line.starts_with('+') {
-                    println!("{}", style(line).green());
-                } else if line.starts_with('-') {
-                    println!("{}", style(line).red());
-                } else if !line.starts_with('@') && line != "USER" {
-                    println!("{line}");
+            let print = |name: &str, out: String| {
+                if out.starts_with("USER") {
+                    println!(
+                        "\n{}",
+                        style(format!("=== {name} (User) ===")).bold().italic()
+                    );
+                } else {
+                    println!("\n{}", style(format!("=== {name} ===")).bold());
                 }
-            });
-        };
 
-        if let Some(name) = self.name
-            && let Some(info) = info_dump(&name)
-        {
-            print(&name, info);
-        } else if let Ok(user) = USER_STORE.borrow().get(table) {
-            SYSTEM_STORE
-                .borrow()
-                .get(table)?
-                .union(&user)
-                .for_each(|name| {
+                out.lines().for_each(|line| {
+                    if line.starts_with('+') {
+                        println!("{}", style(line).green());
+                    } else if line.starts_with('-') {
+                        println!("{}", style(line).red());
+                    } else if !line.starts_with('@') && line != "USER" {
+                        println!("{line}");
+                    }
+                });
+            };
+
+            if let Some(name) = self.name
+                && let Some(info) = info_dump(&name)
+            {
+                print(&name, info);
+            } else if let Ok(user) = USER_STORE.borrow().get(table) {
+                SYSTEM_STORE
+                    .borrow()
+                    .get(table)?
+                    .union(&user)
+                    .for_each(|name| {
+                        if let Some(info) = info_dump(name) {
+                            print(name, info);
+                        }
+                    });
+            } else {
+                SYSTEM_STORE.borrow().get(table)?.iter().for_each(|name| {
                     if let Some(info) = info_dump(name) {
                         print(name, info);
                     }
                 });
-        } else {
-            SYSTEM_STORE.borrow().get(table)?.iter().for_each(|name| {
-                if let Some(info) = info_dump(name) {
-                    print(name, info);
-                }
-            });
+            }
         }
-
         Ok(())
     }
 }

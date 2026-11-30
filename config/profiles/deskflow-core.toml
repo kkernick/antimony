@@ -1,5 +1,5 @@
 notes = "This shares the same home as the GUI. You can configure it through it, then enable this"
-features = ["tray", "network", "qt6"]
+features = ["network", "qt6", "tray"]
 
 [home]
 name = "deskflow"

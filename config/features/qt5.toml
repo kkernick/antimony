@@ -10,7 +10,7 @@ files = ["libQt5*"]
 directories = ["qt/plugins", "qt5/plugins", "qt/qml", "qt5/qml"]
 
 [files.user]
-ro = ["$XDG_CONFIG_HOME/Trolltech.conf", "$XDG_CONFIG_HOME/kde.org", "$XDG_CONFIG_HOME/kdeglobals", "$XDG_CONFIG_HOME/kdedefaults", "$XDG_CONFIG_HOME/breezerc"]
+ro = ["$XDG_CONFIG_HOME/kdeglobals", "$XDG_CONFIG_HOME/kde.org", "$XDG_CONFIG_HOME/Trolltech.conf", "$XDG_CONFIG_HOME/kdedefaults", "$XDG_CONFIG_HOME/breezerc"]
 
 [files.resources]
 ro = ["/usr/share/qt6"]

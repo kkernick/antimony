@@ -1,5 +1,5 @@
 landlock = false
-features = ["xorg", "fonts", "vulkan", "https", "bin", "wayland", "dri", "locale", "passwd", "ld", "pipewire", "themes", "tray", "udev", "sys", "dev"]
+features = ["xorg", "vulkan", "https", "bin", "wayland", "themes", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray"]
 conflicts = ["hardened_malloc"]
 seccomp = "Disabled"
 namespaces = ["User"]

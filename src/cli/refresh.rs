@@ -38,7 +38,7 @@ pub struct Args {
     /// Refresh the SECCOMP database by removing nonexistent binaries and optimizing.
     /// Overrides PROFILE, --hard and --dry
     #[arg(long)]
-    pub seccomp: bool,
+    pub clean_seccomp: bool,
 
     /// Run arguments
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -73,15 +73,16 @@ impl Args {
     }
 
     pub fn run(self) -> Result<()> {
-        if self.seccomp {
+        if self.clean_seccomp {
             as_effective!({
-            syscalls::clean_database()?;
-            syscalls::with_conn(|conn| -> Result<()> {
-                conn.execute("VACUUM;", [])?;
-                conn.execute("ANALYZE;", [])?;
-                info!("Optimized!");
-                Ok(())
-            })})?;
+                syscalls::clean_database()?;
+                syscalls::with_conn(|conn| -> Result<()> {
+                    conn.execute("VACUUM;", [])?;
+                    conn.execute("ANALYZE;", [])?;
+                    info!("Optimized!");
+                    Ok(())
+                })
+            })?;
             return Ok(());
         }
 

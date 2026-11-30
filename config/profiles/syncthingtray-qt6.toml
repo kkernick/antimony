@@ -1,4 +1,4 @@
-features = ["electron", "kf6", "tray"]
+features = ["electron", "tray", "kf6"]
 namespaces = ["Net"]
 
 [home]

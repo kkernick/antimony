@@ -26,7 +26,6 @@ use spawn::{Spawner, StreamMode};
 use std::{
     fs::{self, File},
     io::Write,
-    iter,
     os::fd::AsRawFd,
     path::Path,
 };
@@ -276,7 +275,12 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         if let Some(connect) = &ports.connect {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in connect {
-                policy_ports.insert(u64::from(*port), iter::once(Network::ConnectTCP).collect());
+                policy_ports.insert(
+                    u64::from(*port),
+                    [Network::ConnectTCP, Network::SendUDP]
+                        .into_iter()
+                        .collect(),
+                );
             }
         }
     }

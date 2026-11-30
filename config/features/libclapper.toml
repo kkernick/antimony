@@ -3,5 +3,5 @@ description = "Clapper as a library"
 requires = ["pipewire", "vaapi", "gst"]
 
 [libraries]
-files = ["clapper*", "libclapper*"]
+files = ["libclapper*", "clapper*"]
 directories = ["clapper-*"]

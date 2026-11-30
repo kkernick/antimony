@@ -69,3 +69,15 @@ bind = [8080]
 > Antimony handles port restrictions under a open-if-undefined scheme. If you have specified no ports to restrict, then *all* ports will be allowed. Additionally, it should be noted that merely defining allowed ports does *not* provide access to the Network Namespace and host networking files. You will need to provide the `network` feature. Then, if you want to restrict the networking with more granularity, define the `ipc.ports` field. If your Landlock ABI does not support network restrictions, the fields are disregarded.
 
 
+For more information, see [IPC](./IPC.md)
+
+## Conflicts
+
+Landlock prohibits creating bind-mounts once a policy is enforced. This prevents subsequent sandboxes from being created once a Landlock policy is in effect. This causes issue with two notable features:
+
+1. `glycin`, which is pulled in for `gtk`/`electron`, runs its image decoders in sandboxes; Antimony refuses the Flatpak Spawn `--host` argument, and subsequent sandboxes are created within the calling sandbox, not the host.
+2. `flatpak-spawn`, which provides the above functionality.
+
+Because many profiles use `electron` and `gtk`, these features may be preventing Landlock from being enforced. For *some* applications, you may be able to get away with `conflicts = ["glycin", "flatpak-spawn"]` to blacklist these features, allowing Landlock to be enabled. Others, such as `firefox`, will break.
+
+*Theoretically*, you could provide the *real* `flatpak.Spawn` bus by installing Flatpak and permitting it, while conflicting Antimony's `flatpak-spawn` shim, but that would permit any process in the sandbox to spawn processes on the host.
