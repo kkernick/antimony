@@ -37,8 +37,9 @@ use std::{
     sync::LazyLock,
 };
 
-/// Hostnames learned from intercepted DNS traffic
-pub static DNS: LazyLock<ThreadMap<IpAddr, String>> = LazyLock::new(ThreadMap::default);
+/// Hostnames learned from intercepted DNS traffic.
+/// Multiple hostnames can resolve to the same IP address.
+pub static DNS: LazyLock<ThreadMap<IpAddr, Set<String>>> = LazyLock::new(ThreadMap::default);
 
 /// Cap on a single packet read from child memory
 pub const MAX_PACKET: usize = 4096;
@@ -647,11 +648,26 @@ fn read_iovec_packet(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<
     }
 }
 
-/// Record A/AAAA mappings from a parsed DNS response packet. Returns
-/// `true` when the packet was recognized as a successful standard
-/// response with at least one resource record harvested.
-#[allow(clippy::arithmetic_side_effects, clippy::similar_names)]
+/// Record A/AAAA mappings and CNAME aliases from a DNS response packet.
+/// Returns true when at least one address mapping was harvested.
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 fn harvest_dns_packet(pkt: &[u8]) -> bool {
+    // Handle TCP DNS framing. The receive buffer may be larger than the
+    // actual response, so don't require the framed length to equal pkt.len().
+    if pkt.len() >= 14 {
+        let tcp_len = u16::from_be_bytes([pkt[0], pkt[1]]) as usize;
+        if tcp_len >= 12
+            && tcp_len.checked_add(2).is_some_and(|end| end <= pkt.len())
+            && harvest_dns_packet(&pkt[2..2 + tcp_len])
+        {
+            return true;
+        }
+    }
+
     if pkt.len() < 12
         || pkt[2] & 0x80 == 0
         || pkt[2] & 0x78 != 0
@@ -669,16 +685,14 @@ fn harvest_dns_packet(pkt: &[u8]) -> bool {
     let mut pos = 12;
 
     for _ in 0..qdcount {
-        let Some((_, name_end)) = read_dns_name(pkt, pos) else {
-            return false;
-        };
-        let Some(next) = name_end.checked_add(4) else {
-            return false;
-        };
-        if next > pkt.len() {
+        if let Some((_, name_end)) = read_dns_name(pkt, pos)
+            && let Some(next) = name_end.checked_add(4)
+            && next <= pkt.len()
+        {
+            pos = next;
+        } else {
             return false;
         }
-        pos = next;
     }
 
     let Some(record_count) = ancount
@@ -691,17 +705,18 @@ fn harvest_dns_packet(pkt: &[u8]) -> bool {
         return false;
     }
 
-    let mut harvested = false;
+    let mut cnames = Vec::new();
+    let mut addresses = Vec::new();
 
     for _ in 0..record_count {
         let Some((name, name_end)) = read_dns_name(pkt, pos) else {
-            return harvested;
+            break;
         };
         let Some(rdata) = name_end.checked_add(10) else {
-            return harvested;
+            break;
         };
         if rdata > pkt.len() {
-            return harvested;
+            break;
         }
 
         let rtype = u16::from_be_bytes([pkt[name_end], pkt[name_end + 1]]);
@@ -709,26 +724,34 @@ fn harvest_dns_packet(pkt: &[u8]) -> bool {
         let rdlen = u16::from_be_bytes([pkt[name_end + 8], pkt[name_end + 9]]) as usize;
 
         let Some(rdata_end) = rdata.checked_add(rdlen) else {
-            return harvested;
+            break;
         };
         if rdata_end > pkt.len() {
-            return harvested;
+            break;
         }
 
         if class == 1 {
             let name = name.trim_end_matches('.').to_owned();
             match rtype {
+                // A
                 1 if rdlen == 4 => {
                     let ip =
                         Ipv4Addr::new(pkt[rdata], pkt[rdata + 1], pkt[rdata + 2], pkt[rdata + 3]);
-
-                    DNS.insert(ip.into(), name);
-                    harvested = true;
+                    addresses.push((name, IpAddr::V4(ip)));
                 }
+                // CNAME
+                5 => {
+                    if let Some((target, target_end)) = read_dns_name(pkt, rdata)
+                        && target_end == rdata_end
+                        && !target.is_empty()
+                    {
+                        cnames.push((name, target));
+                    }
+                }
+                // AAAA
                 28 if rdlen == 16 => {
                     if let Ok(octets) = <[u8; 16]>::try_from(&pkt[rdata..rdata_end]) {
-                        DNS.insert(Ipv6Addr::from(octets).into(), name);
-                        harvested = true;
+                        addresses.push((name, IpAddr::V6(Ipv6Addr::from(octets))));
                     }
                 }
 
@@ -736,6 +759,29 @@ fn harvest_dns_packet(pkt: &[u8]) -> bool {
             }
         }
         pos = rdata_end;
+    }
+    let mut harvested = false;
+    for (name, ip) in &addresses {
+        DNS.entry(*ip).or_default().insert(name.clone());
+        harvested = true;
+    }
+
+    for (alias, target) in &cnames {
+        for (owner, ip) in &addresses {
+            let mut current = target.as_str();
+            for _ in 0..16 {
+                if current == owner {
+                    DNS.entry(*ip).or_default().insert(alias.clone());
+                    harvested = true;
+                    break;
+                }
+                if let Some((_, next)) = cnames.iter().find(|(name, _)| name == current) {
+                    current = next;
+                } else {
+                    break;
+                }
+            }
+        }
     }
     harvested
 }

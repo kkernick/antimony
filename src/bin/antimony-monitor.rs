@@ -110,10 +110,6 @@ pub struct Cli {
     pub fd: i32,
 }
 
-// ---------------------------------------------------------------------------
-// Poll / audit plumbing
-// ---------------------------------------------------------------------------
-
 /// Poll with a 100 milliseconds time out.
 ///
 /// ## Errors
@@ -335,7 +331,10 @@ pub fn network_notify(
     Ok(match out.as_str() {
         "Save" => Verdict::Save,
         "Allow" | "Once" => Verdict::Allow,
-        "Deny" => Verdict::Deny,
+        "Deny" => {
+            blocked.insert(name.to_owned());
+            Verdict::Deny
+        }
         "Never" => {
             blocked.insert(name.to_owned());
             syscalls::send_packet(profile.to_owned(), name.to_owned(), None, false, db_fd)?;
@@ -512,32 +511,64 @@ pub fn notify_reader(
 
                                 // Permission to query a hostname is not permission to talk to the
                                 // resolver itself.
-                                let qname = DNS
-                                    .get(&dest.ip())
-                                    .map_or_else(
-                                        || rdns(dest).unwrap_or_else(|| dest.to_string()),
-                                        |cached| cached.value().clone(),
-                                    )
-                                    .trim_end_matches('.')
-                                    .to_lowercase();
+                                //
+                                // An IP can have multiple associated hostnames due to CNAMEs,
+                                // CDNs, and shared hosting.
+                                let qnames = DNS.get(&dest.ip()).map_or_else(
+                                    || {
+                                        vec![
+                                            rdns(dest)
+                                                .unwrap_or_else(|| dest.to_string())
+                                                .trim_end_matches('.')
+                                                .to_ascii_lowercase(),
+                                        ]
+                                    },
+                                    |cached| {
+                                        cached
+                                            .value()
+                                            .iter()
+                                            .map(|name| {
+                                                name.trim_end_matches('.').to_ascii_lowercase()
+                                            })
+                                            .collect()
+                                    },
+                                );
 
-                                let verdict =
-                                    match host_allowed(&allowed, &denied, &qname, &[Some(dest)]) {
-                                        Some(true) => return Ok(()),
-                                        Some(false) => Verdict::Deny,
-                                        None => match network {
-                                            Policy::Notifying => network_notify(
-                                                &name,
-                                                &qname,
-                                                &mut allowed,
-                                                &mut denied,
-                                                &db_fd,
-                                            )?,
-                                            Policy::Enforcing => Verdict::Deny,
-                                            Policy::Disabled => Verdict::Allow,
-                                            Policy::Permissive => Verdict::Save,
-                                        },
-                                    };
+                                // Pick one representative hostname for notifications and persistence.
+                                let qname = qnames
+                                    .iter()
+                                    .min()
+                                    .cloned()
+                                    .unwrap_or_else(|| dest.to_string());
+
+                                let mut verdict = None;
+                                for candidate in &qnames {
+                                    match host_allowed(&allowed, &denied, candidate, &[Some(dest)])
+                                    {
+                                        Some(false) => {
+                                            verdict = Some(Verdict::Deny);
+                                            break;
+                                        }
+                                        Some(true) => verdict = Some(Verdict::Allow),
+                                        None => {}
+                                    }
+                                }
+
+                                let verdict = match verdict {
+                                    Some(verdict) => verdict,
+                                    None => match network {
+                                        Policy::Notifying => network_notify(
+                                            &name,
+                                            &qname,
+                                            &mut allowed,
+                                            &mut denied,
+                                            &db_fd,
+                                        )?,
+                                        Policy::Enforcing => Verdict::Deny,
+                                        Policy::Disabled => Verdict::Allow,
+                                        Policy::Permissive => Verdict::Save,
+                                    },
+                                };
 
                                 match verdict {
                                     Verdict::Allow => {
