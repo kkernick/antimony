@@ -76,6 +76,12 @@ impl Args {
                 "Landlock can enforce which socket paths the sandbox can connect to.",
                 "Landlock may be only able to partially enforce socket connection/creation.",
             );
+            msg(
+                Filesystem::Ioctl.supported(),
+                "Ioctl",
+                "Landlock can enforce device paths that can be issued ioctl commands",
+                "Landlock cannot restrict ioctl commands.",
+            );
 
             println!("{}", style("\n=== IPC Restrictions ===").bold());
             msg(

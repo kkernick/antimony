@@ -184,18 +184,37 @@ description = ""
 # Call are formatted as BUS=METHOD@PATH. If you don't know what that means, you don't need it.
 # calls = []
 #
-# Antimony utilizes LandLock to restrict IPC via ports. Note that if your kernel is not recent enough
-# (i.e ABI < 10), or ports are not explicitly defined in the profile, Antimony will allow all ports.
-# For example, the `network` feature simply permits networking without specifying ports, so all
-# connectivity is permitted. In contrast, the `https` feature is a superset of `network` that specifies
-# `bind` to 443, thus only this port can be connected to
-# [ipc.ports]
+# Antimony utilizes LandLock to restrict IPC via ports, and SECCOMP to restrict networking.
+# [ipc.network]
+#
+# The mode for the SECCOMP notifier. By default, disabled--unless a destination is defined in
+# allowed or denied, in which case it defaults to Enforcing.
+# monitor = Disabled
+#
+# All new domains are saved to the SECCOMP database and allowed.
+# monitor = Permissive
+#
+# All new domains are denied with EPERM.
+# monitor = Enforcing
+#
+# All new domains require a user notification prompt to decide on the action.
+# monitor = Notifying
 #
 # What ports the application is permitted to bind to locally.
 # bind = []
 #
 # What ports the application is permitted to connect to remotely.
 # connect = []
+#
+# A list of domains that the sandbox should be allowed to connect to. Supported formats include:
+# * IPs: "127.0.0.1", "::1"
+# * IP with CIDR: "192.168.0.0/16", "::1/64"
+# * Domains: "kernel.org"
+# * Wildcards with IPv4 and Domains: "192.168.*", "*.kernel.org"
+# allowed = []
+#
+# A list of domains that the sandbox should not be allowed to connect to. Same schema as allowed.
+# denied = []
 
 # Files specify various user, system, and direct files to be provided to the sandbox. Libraries and binaries
 # do not fall into this group. Each group specifies three kinds of files:

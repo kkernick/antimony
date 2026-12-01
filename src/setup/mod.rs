@@ -272,7 +272,7 @@ pub fn setup<'a>(
         if profile.landlock.unwrap_or_default() {
             return Err(anyhow!("Landlock not supported!"));
         }
-        warn!("Landlock is not supported on this system. Security will suffer!");
+        warn!("Landlock is not supported on this system or profile.");
         (None, false)
     };
 
