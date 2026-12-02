@@ -289,7 +289,7 @@ impl Profile {
 
         let hash = profile.hash_str(&config)?;
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash, Object::Profile) {
-            return Ok((bitcode::deserialize(bytes.as_slice())?, hash));
+            return Ok((toml::from_slice(bytes.as_slice())?, hash));
         }
 
         if let Some(path) = &profile.path {
@@ -349,7 +349,7 @@ impl Profile {
         CACHE_STORE.borrow().dump(
             &hash,
             Object::Profile,
-            bitcode::serialize(&profile)?.as_slice(),
+            toml::to_string(&profile)?.as_bytes(),
         )?;
         Ok((profile, hash))
     }

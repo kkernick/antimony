@@ -48,12 +48,17 @@ pub type ThreadSet<T> = DashSet<T, StaticHash>;
 pub type Map<K, V> = HashMap<K, V, StaticHash>;
 pub type ThreadMap<K, V> = DashMap<K, V, StaticHash>;
 
-/// Create the parent directory of a path
+/// Create a path. Returns whether the path was new (true) or not (false)
 #[inline]
 pub fn create_path<'a>(path: impl Into<&'a Path>) -> Result<bool, io::Error> {
-    match fs::create_dir_all(path.into()) {
+    let p = path.into();
+    match fs::create_dir(p) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            fs::create_dir_all(p)?;
+            Ok(true)
+        }
         Err(e) => Err(e),
     }
 }
@@ -61,14 +66,9 @@ pub fn create_path<'a>(path: impl Into<&'a Path>) -> Result<bool, io::Error> {
 /// Create the parent directory of a path
 #[inline]
 pub fn create_parent<'a>(path: impl Into<&'a Path>) -> Result<bool, io::Error> {
-    path.into().parent().map_or_else(
-        || Err(ErrorKind::NotFound.into()),
-        |parent| match fs::create_dir_all(parent) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-            Err(e) => Err(e),
-        },
-    )
+    path.into()
+        .parent()
+        .map_or_else(|| Err(ErrorKind::NotFound.into()), create_path)
 }
 
 /// Remove a file

@@ -17,7 +17,8 @@ use log::warn;
 use spawn::Spawner;
 use std::{
     borrow::Cow,
-    fs::{self, File},
+    fs::File,
+    io::Write,
     os::fd::{AsRawFd, OwnedFd},
     path::Path,
 };
@@ -108,12 +109,16 @@ pub fn add_file(
     policy: &mut Option<LandlockPolicy>,
 ) -> Result<()> {
     let path = direct_path(file);
-    if create_parent(path.as_path())? {
+    create_parent(path.as_path())?;
+    let f = if let Ok(mut file) = File::create_new(&path) {
         let contents = resolve(Cow::Borrowed(contents));
-        fs::write(&path, contents.as_ref())?;
-    }
+        file.write_all(contents.as_bytes())?;
+        file
+    } else {
+        File::open(path)?
+    };
 
-    let fd = OwnedFd::from(File::open(path)?);
+    let fd = OwnedFd::from(f);
     handle.args_i(["--file", &format!("{}", fd.as_raw_fd()), file]);
     handle.fd_i(fd);
     handle.args_i(["--chmod", op.chmod(), file]);

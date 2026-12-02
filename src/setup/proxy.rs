@@ -316,8 +316,56 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let instance_dir_str = instance_dir.to_string_lossy();
     let info = instance_dir.join(".flatpak-info");
 
+    let proxy = ipc.portals.is_some()
+        || ipc.owns.is_some()
+        || ipc.talks.is_some()
+        || ipc.sees.is_some()
+        || ipc.calls.is_some();
+    let user_bus = ipc.user_bus.unwrap_or(false);
+
+    if user_bus || proxy {
+        // https://docs.flatpak.org/en/latest/flatpak-command-reference.html
+        #[rustfmt::skip]
+        let mut info_contents: Vec<String> = vec![
+            "[Application]",
+            &format!("name={id}"),
+            "[Instance]",
+            &format!("instance-id={}", args.instance.name()),
+            "app-path=/usr",
+            "[Context]",
+            "sockets=session-bus;system-bus;",
+        ].into_iter().map(ToOwned::to_owned).collect();
+
+        if let Some(namespaces) = &args.profile.namespaces
+            && (namespaces.contains(&Namespace::Net) || namespaces.contains(&Namespace::All))
+        {
+            info_contents.push("shared=network;".to_owned());
+        }
+
+        create_parent(info.as_path())?;
+        let out = fs::File::create_new(&info)?;
+        write!(&out, "{}", info_contents.join("\n"))?;
+
+        #[rustfmt::skip]
+        args.handle.args_i([
+            "--bind", &format!("{runtime}/doc"), &format!("{runtime}/doc"),
+            "--ro-bind", "/run/dbus", "/run/dbus",
+            "--setenv", "DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str(),
+            "--ro-bind", &format!("{instance_dir_str}/.flatpak-info"), "/.flatpak-info",
+            "--symlink", "/.flatpak-info", &format!("{runtime}/flatpak-info"),
+        ]);
+
+        let flatpak_dir = RUNTIME_DIR.join(".flatpak").join(args.instance.name());
+        create_path(flatpak_dir.as_path())?;
+        let file = File::create(flatpak_dir.join("bwrapinfo.json"))?;
+
+        args.handle
+            .args_i(["--json-status-fd", &format!("{}", file.as_raw_fd())]);
+        args.handle.fd_i(file);
+    }
+
     // Either mount the bus directly
-    if ipc.user_bus.unwrap_or(false) {
+    if user_bus {
         args.handle.args_i([
             "--ro-bind",
             &format!("{}/bus", RUNTIME_STR.as_str()),
@@ -329,12 +377,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         }
 
     // Or mediate via the proxy if the proxy is actually needed.
-    } else if ipc.portals.is_some()
-        || ipc.owns.is_some()
-        || ipc.talks.is_some()
-        || ipc.sees.is_some()
-        || ipc.calls.is_some()
-    {
+    } else if proxy {
         let (proxy, post) = timer!("::proxy_run", run(&args.profile, args.instance, &info, id,))?;
 
         if !args.run.dry {
@@ -360,45 +403,6 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                     network,
                 )?;
             }
-
-            // https://docs.flatpak.org/en/latest/flatpak-command-reference.html
-            #[rustfmt::skip]
-            let mut info_contents: Vec<String> = vec![
-                "[Application]",
-                &format!("name={id}"),
-                "[Instance]",
-                &format!("instance-id={}", args.instance.name()),
-                "app-path=/usr",
-                "[Context]",
-                "sockets=session-bus;system-bus;",
-            ].into_iter().map(ToOwned::to_owned).collect();
-
-            if let Some(namespaces) = &args.profile.namespaces
-                && (namespaces.contains(&Namespace::Net) || namespaces.contains(&Namespace::All))
-            {
-                info_contents.push("shared=network;".to_owned());
-            }
-
-            create_parent(info.as_path())?;
-            let out = fs::File::create_new(&info)?;
-            write!(&out, "{}", info_contents.join("\n"))?;
-
-            #[rustfmt::skip]
-            args.handle.args_i([
-                "--bind", &format!("{runtime}/doc"), &format!("{runtime}/doc"),
-                "--ro-bind", "/run/dbus", "/run/dbus",
-                "--setenv", "DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str(),
-                "--ro-bind", &format!("{instance_dir_str}/.flatpak-info"), "/.flatpak-info",
-                "--symlink", "/.flatpak-info", &format!("{runtime}/flatpak-info"),
-            ]);
-
-            let flatpak_dir = RUNTIME_DIR.join(".flatpak").join(args.instance.name());
-            create_path(flatpak_dir.as_path())?;
-            let file = File::create(flatpak_dir.join("bwrapinfo.json"))?;
-
-            args.handle
-                .args_i(["--json-status-fd", &format!("{}", file.as_raw_fd())]);
-            args.handle.fd_i(file);
 
             // Watch for the proxy to expose its bus to give to the sandbox.
             args.watches.insert(

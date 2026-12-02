@@ -248,10 +248,8 @@ impl Args {
     fn run_deferred(mut self, refresh: bool) -> Result<()> {
         #[cfg(debug_assertions)]
         {
-            let info = timer!("::setup", {
-                setup(Cow::Owned(self.profile.clone()), &mut self, refresh)
-            })?;
-            timer!("::run", run(info, &mut self))?;
+            let info = setup(Cow::Owned(self.profile.clone()), &mut self, refresh)?;
+            run(info, &mut self)?;
         }
 
         #[cfg(not(debug_assertions))]
@@ -473,7 +471,6 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
             return Err(anyhow!("Proxy died!"));
         }
 
-        // Wait for the bus to be available.
         timer!("::inotify", {
             if !info.watches.is_empty() {
                 let mut buffer = [0; 1024];
@@ -489,8 +486,8 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
         });
 
         let mut handle = timer!("::spawn", info.handle.spawn())?;
-        timer!("::flush", mem::flush());
-        let code = timer!("::spawn_wait", handle.wait_and());
+        mem::flush();
+        let code = handle.wait_and();
 
         let ret: Result<()> = match code {
             Ok(code) => {

@@ -170,9 +170,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
         //
         // This reduces redundancy between profiles, and since shared exists
         // in the CACHE_DIR, hard links will work.
-        let shared_path = &cache
-            .join("shared")
-            .join(library.trim_prefix('/'));
+        let shared_path = &cache.join("shared").join(library.trim_prefix('/'));
 
         // Copy will always overwrite, so we need to check if it exists
         if !shared_path.exists()
@@ -218,11 +216,7 @@ pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
         ("/lib64/", "/usr/lib64"),
     ] {
         if !ROOTS.contains(root.0) {
-            handle.args_i([
-                "--symlink",
-                root.1,
-                root.0.trim_suffix('/'),
-            ]);
+            handle.args_i(["--symlink", root.1, root.0.trim_suffix('/')]);
         }
     }
 

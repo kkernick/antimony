@@ -36,7 +36,7 @@ fn main() -> Result<()> {
     notify::set_notifier(Box::new(shared::logger))?;
 
     let ret = if as_symlink().is_err() {
-        match cli::Cli::parse().command {
+        match timer!("::cli", cli::Cli::parse()).command {
             Command::Run(args) => args.run(),
             Command::Edit(args) => args.run(),
             Command::Refresh(args) => args.run(),
