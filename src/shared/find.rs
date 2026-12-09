@@ -197,10 +197,13 @@ pub fn wildcards(pattern: &str, lib: bool, filter: WildcardFilter) -> Result<Set
                 WildcardFilter::Directories => crawled.remove(&DirType::Dir).unwrap_or_default(),
             };
 
-            Ok(matches
-                .into_par_iter()
-                .filter(|name| match_wildcard(base, name))
-                .collect())
+            timer!(
+                "::find::wildcards::match",
+                Ok(matches
+                    .into_par_iter()
+                    .filter(|name| match_wildcard(base, name))
+                    .collect())
+            )
         };
 
         if let Some(libraries) = get_cache::<Set<String>>(pattern, Object::Wildcards)? {

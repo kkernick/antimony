@@ -55,6 +55,10 @@ pub struct Ipc {
     /// Disable all IPC, regardless of what has been set.
     pub disable: Option<bool>,
 
+    /// Disable Flatpak compat in the sandbox; most programs require this to
+    /// use Portals.
+    pub no_flatpak: Option<bool>,
+
     /// Provide the system bus. Defaults to false
     pub system_bus: Option<bool>,
 
@@ -95,6 +99,9 @@ impl Ipc {
     pub fn merge(&mut self, mut ipc: Self) {
         if self.disable.is_none() {
             self.disable = ipc.disable;
+        }
+        if self.no_flatpak.is_none() {
+            self.no_flatpak = ipc.no_flatpak;
         }
 
         if self.system_bus.is_none() {
@@ -181,6 +188,9 @@ impl Ipc {
         }
         if args.disable_ipc {
             ipc.get_or_insert_default().disable = Some(true);
+        }
+        if args.no_flatpak {
+            ipc.get_or_insert_default().no_flatpak = Some(true);
         }
         if args.harden_ipc {
             ipc.get_or_insert_default().harden = Some(true);

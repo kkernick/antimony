@@ -323,7 +323,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         || ipc.calls.is_some();
     let user_bus = ipc.user_bus.unwrap_or(false);
 
-    if user_bus || proxy {
+    if (user_bus || proxy) && !ipc.no_flatpak.unwrap_or_default() {
         // https://docs.flatpak.org/en/latest/flatpak-command-reference.html
         #[rustfmt::skip]
         let mut info_contents: Vec<String> = vec![

@@ -116,7 +116,7 @@ impl LandlockPolicy {
         if let Some(paths) = self.paths {
             for (path, attrs) in paths {
                 if !path.is_empty() {
-                    match rule::Path::new(path) {
+                    match rule::Path::new(&path) {
                         Ok(mut rule) => {
                             for attr in attrs {
                                 if let Err(e) = rule.allow(attr) {
@@ -128,8 +128,17 @@ impl LandlockPolicy {
                             }
                             ruleset.add_rule(rule);
                         }
-                        Err(landlock::Error::Io(e)) if e.kind() == ErrorKind::NotFound => {}
-                        Err(e) => return Err(e),
+                        Err(landlock::Error::Io(e)) if e.kind() == ErrorKind::NotFound => {
+                            eprintln!("Cannot create rule for {path}, as it does not exist.");
+                        }
+                        Err(landlock::Error::Io(e)) if e.kind() == ErrorKind::PermissionDenied => {
+                            eprintln!(
+                                "Cannot create rule for {path}; we are not permitted to create its non-existent parents, or open it. DAC cannot be overridden by Landlock"
+                            );
+                        }
+                        Err(e) => {
+                            return Err(e);
+                        }
                     }
                 }
             }

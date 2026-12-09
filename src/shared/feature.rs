@@ -383,6 +383,19 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             None => disable,
         };
 
+        let no_flatpak = ipc.no_flatpak.take();
+        p_ipc.no_flatpak = match p_ipc.no_flatpak {
+            Some(true) => {
+                if no_flatpak.is_some() {
+                    no_flatpak
+                } else {
+                    Some(true)
+                }
+            }
+            Some(false) => Some(false),
+            None => no_flatpak,
+        };
+
         let harden = ipc.harden.take();
         p_ipc.harden = match p_ipc.harden {
             Some(true) => {

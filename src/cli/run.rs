@@ -145,6 +145,10 @@ pub struct Args {
     #[arg(long)]
     pub disable_ipc: bool,
 
+    /// Disable Flatpak compat; this is usually needed to make programs use Portals.
+    #[arg(long)]
+    pub no_flatpak: bool,
+
     /// Provide the system bus.
     #[arg(long)]
     pub system_bus: bool,

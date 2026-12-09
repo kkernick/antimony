@@ -1,7 +1,7 @@
 #![allow(clippy::missing_docs_in_private_items)]
 
 use crate::{
-    fab::files::localize,
+    fab::{files::localize, localize_home},
     shared::{env::HOME, profile::files::FILE_MODES},
 };
 use anyhow::Result;
@@ -15,7 +15,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             if let Some(env) = val.strip_prefix('$') {
                 val = env::var(env).unwrap_or(val);
             }
-            args.handle.args_i(["--setenv", key, &val]);
+            args.handle.args_i(["--setenv", key, &localize_home(&val)]);
         }
     }
 

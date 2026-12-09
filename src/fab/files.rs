@@ -112,7 +112,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     FileMode::ReadOnly => update_policy(dest, policy, RO),
                     FileMode::ReadWrite => update_policy(dest, policy, RW),
                     FileMode::Executable => update_policy(dest, policy, RX),
-                    FileMode::ExecWrite => update_policy(path, policy, WX),
+                    FileMode::ExecWrite => update_policy(dest, policy, WX),
                 }
             }
         }

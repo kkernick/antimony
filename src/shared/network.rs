@@ -47,7 +47,7 @@ pub const MAX_PACKET: usize = 4096;
 /// Cap on iovec / mmsghdr array lengths we are willing to walk.
 pub const MAX_VECTOR: usize = 64;
 
-/// x86_64 sizes: msghdr 56, mmsghdr 64, iovec 16.
+/// `x86_64` sizes: msghdr 56, mmsghdr 64, iovec 16.
 pub const MSGHDR_SIZE: usize = 56;
 pub const MMSGHDR_SIZE: usize = 64;
 pub const IOVEC_SIZE: usize = 16;
