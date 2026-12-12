@@ -595,8 +595,8 @@ fn extend(tx: &Transaction, binary: &str, syscalls: &mut Set<i32>) -> Result<(),
 type PolicyPair = (Set<i32>, Set<i32>);
 
 /// Calls that need to be notifying when we're monitoring networking
-const NETWORK_CALLS: [&str; 6] = [
-    "connect", "sendto", "sendmmsg", "recvfrom", "recvmsg", "recvmmsg",
+const NETWORK_CALLS: [&str; 3] = [
+    "connect", "sendto", "sendmmsg",
 ];
 
 /// Get all syscalls for the profile.
@@ -823,7 +823,7 @@ pub fn clean_database() -> anyhow::Result<()> {
                         recursive_crawl(&DATA_HOME.join("antimony").to_string_lossy(), None)?;
                     crawled
                         .remove(&DirType::File)
-                        .is_some_and(|files| files.contains(name))
+                        .is_some_and(|files| files.iter().any(|str| str.as_str() == name))
                 } else if path.ends_with("flatpak-spawn") {
                     false
                 } else {

@@ -179,7 +179,7 @@ fn main() -> anyhow::Result<()> {
                     let found = if file.is_empty() {
                         false
                     } else if d_name.contains('*') {
-                        find::wildcards(d_name.as_ref(), true, WildcardFilter::Files)
+                        find::wildcards(&[d_name.to_string()], true, WildcardFilter::Files)
                             .unwrap_or_default()
                             .contains(file.as_str())
                     } else {

@@ -272,7 +272,13 @@ fn parse(
                         .map(|token| token.trim_prefix("#!").to_owned()),
                 );
 
-                if in_bin(&resolved) && !header.contains("python") {
+                let interp = header
+                    .trim_start_matches("#!")
+                    .split(' ')
+                    .next()
+                    .unwrap_or_default();
+                let is_shell = interp.ends_with("sh");
+                if in_bin(&resolved) && is_shell {
                     #[rustfmt::skip]
                     let out: Set<_> = Spawner::abs(utility("dumper"))
                         .args([
@@ -394,23 +400,22 @@ pub fn collect(profile: &Profile, name: &str, instance: &Temp) -> Result<ParseRe
     if let Some(binaries) = &profile.binaries {
         timer!("::collect::wildcard", {
             // Separate the wildcards from the files/dirs.
-            let (wildcards, flat): (Set<_>, Set<_>) =
+            let (wildcards, flat): (Vec<_>, Set<_>) =
                 binaries.into_par_iter().partition(|e| e.contains('*'));
 
             flat.into_par_iter().for_each(|f| {
                 resolved.insert(f.clone());
             });
 
-            wildcards.into_par_iter().for_each(|w| {
-                match find::wildcards(w, false, WildcardFilter::Files) {
-                    Ok(cards) => {
-                        for card in cards {
-                            resolved.insert(card);
-                        }
-                    }
-                    Err(e) => warn!("Failed to get wildcards for {w}: {e}"),
+            if let Ok(cards) = find::wildcards(
+                &wildcards.into_iter().map(String::from).collect::<Vec<_>>(),
+                false,
+                WildcardFilter::Files,
+            ) {
+                for card in cards {
+                    resolved.insert(card);
                 }
-            });
+            }
         });
     }
 
@@ -598,13 +603,13 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
         // For each real root
         .filter_map(|root| {
             // Get all the links within it
-            if let Ok(mut sys_binaries) = find::crawl_dir(root)
-                && let Some(links) = sys_binaries.remove(&DirType::Link)
+            if let Ok(sys_binaries) = find::crawl_dir(root)
+                && let Some(links) = sys_binaries.get(&DirType::Link)
             {
                 // For each link
                 Some(
                     links
-                        .into_iter()
+                        .iter()
                         // Get the entire symlink chain
                         .flat_map(|link| walk_link(Path::new(&link), Set::default()))
                         .collect::<Set<_>>()

@@ -13,16 +13,13 @@
 #![allow(unused_crate_dependencies)]
 
 use antimony::shared::{
-    self, Map, Set, create_parent,
-    network::{self, NetworkCall},
-    profile::seccomp::SeccompPolicy as Policy,
-    stream::receive_fd,
-    syscalls,
+    self, Map, Set, create_parent, network::NetworkCall, profile::seccomp::SeccompPolicy as Policy,
+    stream::receive_fd, syscalls,
 };
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
 use heck::ToTitleCase;
-use log::{error, warn};
+use log::error;
 use nix::{
     errno::Errno,
     libc::{EPERM, PR_SET_SECCOMP},
@@ -428,178 +425,160 @@ pub fn notify_reader(
 
                     if let Some(network) = network
                         && let Some(net_call) = NetworkCall::new(call)
+                        && let Some(i) = net_call.index()
                     {
-                        if let Err(e) = network::sweep_pending_recv(pid) {
-                            warn!("Failed to sweep previous connections: {e}");
-                        }
+                        #[allow(clippy::wildcard_imports)]
+                        let mut res = || -> Result<()> {
+                            use antimony::shared::network::*;
 
-                        if let Some(i) = net_call.index() {
-                            #[allow(clippy::wildcard_imports)]
-                            let mut res = || -> Result<()> {
-                                use antimony::shared::network::*;
+                            let net_fd = args[0];
+                            let destinations = net_call.destinations(pid, &args, i)?;
+                            let has_dns_destination =
+                                destinations.iter().flatten().any(|dest| dest.port() == 53);
+                            if has_dns_destination {
+                                fds.entry(pid).or_default().insert(net_fd);
 
-                                let net_fd = args[0];
-                                let destinations = net_call.destinations(pid, &args, i)?;
-                                let has_dns_destination =
-                                    destinations.iter().flatten().any(|dest| dest.port() == 53);
-                                if has_dns_destination {
-                                    fds.entry(pid).or_default().insert(net_fd);
-                                }
-
-                                let on_dns_fd =
-                                    fds.get(&pid).is_some_and(|fds| fds.contains(&net_fd));
-                                let should_inspect_dns = on_dns_fd || has_dns_destination;
-
-                                if should_inspect_dns
-                                    && let Some(names) = net_call.names(pid, &args)
-                                {
-                                    for qname in names {
-                                        let qname = qname.trim_end_matches('.').to_lowercase();
-                                        let verdict = if let Some(allowed) =
-                                            host_allowed(&allowed, &denied, &qname, &destinations)
-                                        {
-                                            if allowed {
-                                                continue;
-                                            }
-                                            Verdict::Deny
-                                        } else {
-                                            match network {
-                                                Policy::Enforcing => Ok(Verdict::Deny),
-                                                Policy::Disabled => Ok(Verdict::Allow),
-                                                Policy::Permissive => Ok(Verdict::Save),
-                                                Policy::Notifying => network_notify(
-                                                    &name,
-                                                    &qname,
-                                                    &mut allowed,
-                                                    &mut denied,
-                                                    &db_fd,
-                                                ),
-                                            }?
-                                        };
-
-                                        match verdict {
-                                            Verdict::Allow => {
-                                                allowed.insert(qname);
-                                            }
-                                            Verdict::Save => {
-                                                allowed.insert(qname.clone());
-                                                if let Err(e) = syscalls::send_packet(
-                                                    name.clone(),
-                                                    qname,
-                                                    None,
-                                                    true,
-                                                    &db_fd,
-                                                ) {
-                                                    error!("Failed to save to DB: {e}");
-                                                }
-                                            }
-
-                                            Verdict::Deny => {
-                                                resp.error = -EPERM;
-                                                resp.flags = 0;
-                                                return Ok(());
-                                            }
-                                        }
+                                // Record resolver addresses for future lookups
+                                for dest in destinations.iter().flatten() {
+                                    if dest.port() == 53 {
+                                        RESOLVERS.insert(dest.ip());
                                     }
                                 }
+                            }
 
-                                // No destination means there is no new IP address to evaluate.
-                                // The DNS query, if present, has already been inspected above.
-                                let Some(dest) = destinations.into_iter().flatten().next() else {
-                                    return Ok(());
-                                };
+                            let on_dns_fd = fds.get(&pid).is_some_and(|fds| fds.contains(&net_fd));
+                            let should_inspect_dns = on_dns_fd || has_dns_destination;
 
-                                // Permission to query a hostname is not permission to talk to the
-                                // resolver itself.
-                                //
-                                // An IP can have multiple associated hostnames due to CNAMEs,
-                                // CDNs, and shared hosting.
-                                let qnames = DNS.get(&dest.ip()).map_or_else(
-                                    || {
-                                        vec![
-                                            rdns(dest)
-                                                .unwrap_or_else(|| dest.to_string())
-                                                .trim_end_matches('.')
-                                                .to_ascii_lowercase(),
-                                        ]
-                                    },
-                                    |cached| {
-                                        cached
-                                            .value()
-                                            .iter()
-                                            .map(|name| {
-                                                name.trim_end_matches('.').to_ascii_lowercase()
-                                            })
-                                            .collect()
-                                    },
-                                );
-
-                                // Pick one representative hostname for notifications and persistence.
-                                let qname = qnames
-                                    .iter()
-                                    .min()
-                                    .cloned()
-                                    .unwrap_or_else(|| dest.to_string());
-
-                                let mut verdict = None;
-                                for candidate in &qnames {
-                                    match host_allowed(&allowed, &denied, candidate, &[Some(dest)])
+                            if should_inspect_dns && let Some(names) = net_call.names(pid, &args) {
+                                for qname in names {
+                                    let qname = qname.trim_end_matches('.').to_lowercase();
+                                    let verdict = if let Some(allowed) =
+                                        host_allowed(&allowed, &denied, &qname, &destinations)
                                     {
-                                        Some(false) => {
-                                            verdict = Some(Verdict::Deny);
-                                            break;
+                                        if allowed {
+                                            continue;
                                         }
-                                        Some(true) => verdict = Some(Verdict::Allow),
-                                        None => {}
+                                        Verdict::Deny
+                                    } else {
+                                        match network {
+                                            Policy::Enforcing => Ok(Verdict::Deny),
+                                            Policy::Disabled => Ok(Verdict::Allow),
+                                            Policy::Permissive => Ok(Verdict::Save),
+                                            Policy::Notifying => network_notify(
+                                                &name,
+                                                &qname,
+                                                &mut allowed,
+                                                &mut denied,
+                                                &db_fd,
+                                            ),
+                                        }?
+                                    };
+
+                                    match verdict {
+                                        Verdict::Allow => {
+                                            allowed.insert(qname);
+                                        }
+                                        Verdict::Save => {
+                                            allowed.insert(qname.clone());
+                                            if let Err(e) = syscalls::send_packet(
+                                                name.clone(),
+                                                qname,
+                                                None,
+                                                true,
+                                                &db_fd,
+                                            ) {
+                                                error!("Failed to save to DB: {e}");
+                                            }
+                                        }
+
+                                        Verdict::Deny => {
+                                            resp.error = -EPERM;
+                                            resp.flags = 0;
+                                            return Ok(());
+                                        }
                                     }
                                 }
+                            }
 
-                                let verdict = match verdict {
-                                    Some(verdict) => verdict,
-                                    None => match network {
-                                        Policy::Notifying => network_notify(
-                                            &name,
-                                            &qname,
-                                            &mut allowed,
-                                            &mut denied,
-                                            &db_fd,
-                                        )?,
-                                        Policy::Enforcing => Verdict::Deny,
-                                        Policy::Disabled => Verdict::Allow,
-                                        Policy::Permissive => Verdict::Save,
-                                    },
-                                };
-
-                                match verdict {
-                                    Verdict::Allow => {
-                                        allowed.insert(qname);
-                                    }
-                                    Verdict::Save => {
-                                        allowed.insert(qname.clone());
-                                        if let Err(e) = syscalls::send_packet(
-                                            name.clone(),
-                                            qname,
-                                            None,
-                                            true,
-                                            &db_fd,
-                                        ) {
-                                            error!("Failed to save to DB: {e}");
-                                        }
-                                    }
-                                    Verdict::Deny => {
-                                        resp.error = -EPERM;
-                                        resp.flags = 0;
-                                    }
-                                }
-                                Ok(())
+                            // No destination means there is no new IP address to evaluate.
+                            // The DNS query, if present, has already been inspected above.
+                            let Some(dest) = destinations.into_iter().flatten().next() else {
+                                return Ok(());
                             };
 
-                            if let Err(e) = res() {
-                                error!("Failed to parse network call: {e}");
+                            // Permission to query a hostname is not permission to talk to the
+                            // resolver itself.
+                            //
+                            // An IP can have multiple associated hostnames due to CNAMEs,
+                            // CDNs, and shared hosting.
+                            let qnames = vec![
+                                rdns(dest)
+                                    .unwrap_or_else(|| dest.to_string())
+                                    .trim_end_matches('.')
+                                    .to_ascii_lowercase(),
+                            ];
+
+                            // Pick one representative hostname for notifications and persistence.
+                            let qname = qnames
+                                .iter()
+                                .min()
+                                .cloned()
+                                .unwrap_or_else(|| dest.to_string());
+
+                            let mut verdict = None;
+                            for candidate in &qnames {
+                                match host_allowed(&allowed, &denied, candidate, &[Some(dest)]) {
+                                    Some(false) => {
+                                        verdict = Some(Verdict::Deny);
+                                        break;
+                                    }
+                                    Some(true) => verdict = Some(Verdict::Allow),
+                                    None => {}
+                                }
                             }
-                        } else {
-                            network::record_pending_recv(pid, call, &args);
-                            return;
+
+                            let verdict = match verdict {
+                                Some(verdict) => verdict,
+                                None => match network {
+                                    Policy::Notifying => network_notify(
+                                        &name,
+                                        &qname,
+                                        &mut allowed,
+                                        &mut denied,
+                                        &db_fd,
+                                    )?,
+                                    Policy::Enforcing => Verdict::Deny,
+                                    Policy::Disabled => Verdict::Allow,
+                                    Policy::Permissive => Verdict::Save,
+                                },
+                            };
+
+                            match verdict {
+                                Verdict::Allow => {
+                                    allowed.insert(qname);
+                                }
+                                Verdict::Save => {
+                                    allowed.insert(qname.clone());
+                                    if let Err(e) = syscalls::send_packet(
+                                        name.clone(),
+                                        qname,
+                                        None,
+                                        true,
+                                        &db_fd,
+                                    ) {
+                                        error!("Failed to save to DB: {e}");
+                                    }
+                                }
+                                Verdict::Deny => {
+                                    resp.error = -EPERM;
+                                    resp.flags = 0;
+                                }
+                            }
+                            Ok(())
+                        };
+
+                        if let Err(e) = res() {
+                            error!("Failed to parse network call: {e}");
                         }
                     }
 

@@ -499,7 +499,7 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
                     && !info
                         .profile
                         .ignored_exit_codes
-                        .map_or_else(|| true, |codes| codes.contains(&code))
+                        .is_none_or(|codes| codes.contains(&code))
                 {
                     // Alert the user.
                     if notify::can_notify() && !args.refresh {

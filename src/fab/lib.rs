@@ -190,6 +190,35 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Write the libraries to the provide SOF path.
+///
+/// For `SetUID` systems, we delegate writing to the privileged writer. Otherwise,
+/// we use a simple loop.
+pub fn write_sof(sof: &Path, cache: &Path, libraries: &Set<String>) -> Result<()> {
+    if *user::SETUID {
+        let code = Spawner::abs(utility("writer"))
+            .new_privileges(true)
+            .cap(Capability::CAP_FOWNER)
+            .mode(Mode::Effective)
+            .error(spawn::StreamMode::Log(Level::Warn))
+            .output(spawn::StreamMode::Log(Level::Info))
+            .args([sof.to_string_lossy(), cache.to_string_lossy()])
+            .args(libraries)
+            .spawn()?
+            .wait()?;
+        if code != 0 {
+            return Err(anyhow!("Failed to create SOF via writer: {code}"));
+        }
+    } else {
+        libraries.par_iter().for_each(|lib| {
+            if let Err(e) = add_sof(sof, lib, cache) {
+                error!("Failed to add {} to SOF: {e}", lib.as_str());
+            }
+        });
+    }
+    Ok(())
+}
+
 /// Mount the roots created in the SOF into the sandbox.
 #[inline]
 pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
@@ -226,7 +255,7 @@ pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
 /// Resolve any wildcards in the given set.
 #[inline]
 fn resolve_wildcards(set: Set<String>, filter: WildcardFilter) -> OwningIter<String, StaticHash> {
-    let resolved = ThreadSet::<String>::default();
+    let mut resolved = ThreadSet::<String>::default();
 
     let (wildcards, flat): (Set<_>, Set<_>) = timer!(
         "::wildcard::partition",
@@ -254,13 +283,10 @@ fn resolve_wildcards(set: Set<String>, filter: WildcardFilter) -> OwningIter<Str
     });
 
     timer!("::wildcard::resolve", {
-        wildcards.into_par_iter().for_each(|w| {
-            if let Ok(cards) = find::wildcards(&w, true, filter) {
-                cards.into_par_iter().for_each(|card| {
-                    resolved.insert(card);
-                });
-            }
-        });
+        let patterns: Vec<String> = wildcards.into_iter().collect();
+        if let Ok(results) = find::wildcards(&patterns, true, filter) {
+            resolved.extend(results);
+        }
     });
 
     resolved.into_iter()
@@ -431,27 +457,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     .map(|lib| lib.to_owned())
                     .collect();
 
-                if *user::SETUID {
-                    let code = Spawner::abs(utility("writer"))
-                        .new_privileges(true)
-                        .cap(Capability::CAP_FOWNER)
-                        .mode(Mode::Effective)
-                        .error(spawn::StreamMode::Log(Level::Warn))
-                        .args([sof.to_string_lossy(), cache.to_string_lossy()])
-                        .args(libraries)
-                        .spawn()?
-                        .wait()?;
-
-                    if code != 0 {
-                        return Err(anyhow!("Failed to create SOF via writer: {code}"));
-                    }
-                } else {
-                    libraries.par_iter().for_each(|lib| {
-                        if let Err(e) = add_sof(&sof, lib, &cache) {
-                            error!("Failed to add {} to SOF: {e}", lib.as_str());
-                        }
-                    });
-                }
+                write_sof(&sof, &cache, &libraries)?;
             });
 
             let sof_str = sof.to_string_lossy();

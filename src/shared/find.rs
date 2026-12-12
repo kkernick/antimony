@@ -6,14 +6,16 @@ use crate::{
     timer,
 };
 use anyhow::Result;
+use log::trace;
 use rayon::prelude::*;
-use std::{borrow::Cow, fs, path::Path};
+use std::{borrow::Cow, fs};
 
 /// Each directory is indexed based on filetype, and a list of those files.
-pub type DirMap = Map<DirType, Set<String>>;
+/// Sorted Vecs enable binary search for prefix/exact wildcard patterns.
+pub type DirMap = Map<DirType, Vec<String>>;
 
 /// The kind of entry in a `DirMap`.
-#[derive(PartialEq, Eq, Hash, bitcode::Encode, bitcode::Decode)]
+#[derive(PartialEq, Eq, Hash, Copy, Clone, bitcode::Encode, bitcode::Decode)]
 pub enum DirType {
     /// Files
     File = 0,
@@ -56,13 +58,17 @@ pub fn crawl_dir(dir: &str) -> Result<DirMap> {
             for result in entries {
                 for (t, p) in result {
                     if t.is_file() {
-                        crawled.entry(DirType::File).or_default().insert(p);
+                        crawled.entry(DirType::File).or_default().push(p);
                     } else if t.is_dir() {
-                        crawled.entry(DirType::Dir).or_default().insert(p);
+                        crawled.entry(DirType::Dir).or_default().push(p);
                     } else if t.is_symlink() {
-                        crawled.entry(DirType::Link).or_default().insert(p);
+                        crawled.entry(DirType::Link).or_default().push(p);
                     }
                 }
+            }
+            // Sort so we can more efficiently match wildcards.
+            for listing in crawled.values_mut() {
+                listing.sort_unstable();
             }
             Ok(write_cache(dir, crawled, Object::Search)?)
         }
@@ -107,6 +113,14 @@ pub fn recursive_crawl(dir: &str, max_depth: Option<usize>) -> Result<DirMap> {
         "::recursive_crawl",
         crawler(dir, max_depth.unwrap_or(usize::MAX), 0)
     )
+}
+
+/// Extract the basename of a path (everything after the last `/`).
+#[inline]
+fn basename(s: &str) -> &str {
+    s.rfind('/')
+        .and_then(|i| i.checked_add(1))
+        .map_or(s, |i| &s[i..])
 }
 
 /// Check if a given wildcard pattern matches a candidate.
@@ -173,53 +187,145 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
     })
 }
 
-/// Find all matches in a directory. We only match the top level for performance considerations.
-pub fn wildcards(pattern: &str, lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
-    timer!("::find::wildcards", {
-        let run = |mut dir: Cow<'_, str>, mut base: &str| -> Result<Set<String>> {
-            if let Some(i) = base.rfind('/')
-                && let Some(i) = i.checked_add(1)
-            {
-                dir = Cow::Owned(format!("{dir}/{}", &base[..i]));
-                base = &base[i..];
-                if !Path::new(dir.as_ref()).exists() {
-                    return Ok(Set::default());
+/// Find all matches for a batch of wildcard patterns.
+///
+/// Patterns are matched against the same set of roots, so each directory is
+/// crawled once and all patterns are matched against it in a single pass.
+/// This avoids redundant crawls and cache lookups when resolving many
+/// patterns.s
+pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
+    let mut results: Map<&str, Set<String>> = Map::default();
+    let object = if lib {
+        Object::Libraries
+    } else {
+        Object::Binaries
+    };
+
+    // Resolve each pattern's (dir, base) pair up front.
+    // For the lib case, dir starts empty and is resolved per-root below.
+    // If the item is cached, add that to the results and don't add it to
+    // resolved so it isn't evaluated.
+    let resolved: Map<&str, (Cow<'_, str>, &str)> = patterns
+        .iter()
+        .filter_map(|pattern| {
+            if let Ok(Some(cached)) = get_cache(pattern, object) {
+                results.insert(pattern, cached);
+                None
+            } else {
+                let mut dir: Cow<'_, str> = if lib {
+                    Cow::Borrowed("")
+                } else {
+                    Cow::Borrowed("/usr/bin")
+                };
+                let mut base = pattern.as_str();
+
+                if let Some(i) = base.rfind('/')
+                    && let Some(i) = i.checked_add(1)
+                {
+                    let prefix = if lib { "" } else { dir.as_ref() };
+                    dir = Cow::Owned(format!("{}/{}", prefix, &base[..i]));
+                    base = &base[i..];
+                }
+                Some((pattern.as_str(), (dir, base)))
+            }
+        })
+        .collect();
+
+    trace!("{results:?}");
+    if !resolved.is_empty() {
+        // For the lib case, we match against every root.
+        let roots: Vec<String> = if lib {
+            ROOTS.iter().map(|s| s.to_string()).collect()
+        } else {
+            vec!["/usr/bin".to_owned()]
+        };
+
+        for root in &roots {
+            // Determine which patterns apply to this root.
+            let mut applicable: Vec<(&str, &str)> = Vec::new();
+            for (pattern, (dir, base)) in &resolved {
+                if !lib || dir.as_ref().is_empty() || dir.as_ref() == root {
+                    applicable.push((pattern, base));
                 }
             }
 
-            let mut crawled = crawl_dir(&dir)?;
-            let matches = match filter {
+            // Crawl the root directory once.
+            let crawled = crawl_dir(root)?;
+            let listings = match filter {
                 WildcardFilter::Files => {
-                    let mut matches = crawled.remove(&DirType::File).unwrap_or_default();
-                    matches.extend(crawled.remove(&DirType::Link).unwrap_or_default());
-                    matches
+                    let mut combined = crawled.get(&DirType::File).cloned().unwrap_or_default();
+                    if let Some(links) = crawled.get(&DirType::Link) {
+                        combined.extend(links.iter().cloned());
+                    }
+                    combined.sort_unstable();
+                    combined
                 }
-                WildcardFilter::Directories => crawled.remove(&DirType::Dir).unwrap_or_default(),
+                WildcardFilter::Directories => {
+                    crawled.get(&DirType::Dir).cloned().unwrap_or_default()
+                }
             };
 
-            timer!(
-                "::find::wildcards::match",
-                Ok(matches
-                    .into_par_iter()
-                    .filter(|name| match_wildcard(base, name))
-                    .collect())
-            )
-        };
-
-        if let Some(libraries) = get_cache::<Set<String>>(pattern, Object::Wildcards)? {
-            return Ok(libraries);
+            // Match all patterns against this listing.
+            for (pattern, base) in applicable {
+                let matched = match_patterns(base, &listings);
+                results.entry(pattern).or_default().extend(matched);
+            }
         }
 
-        let libraries = if lib {
-            ROOTS
-                .par_iter()
-                .filter_map(|root| run(Cow::Borrowed(&root), pattern).ok())
-                .flatten()
-                .collect()
-        } else {
-            run(Cow::Borrowed("/usr/bin"), pattern)?
-        };
+        results = results
+            .into_iter()
+            .filter_map(|(pattern, result)| {
+                // If we had to manually look up the data, write the cache
+                if resolved.contains_key(pattern) {
+                    write_cache(pattern, result, object)
+                        .map_or_default(|result| Some((pattern, result)))
 
-        Ok(write_cache(pattern, libraries, Object::Wildcards)?)
-    })
+                // Otherwise, just return the cached data
+                } else {
+                    Some((pattern, result))
+                }
+            })
+            .collect();
+    }
+
+    trace!("{results:?}");
+
+    // Flatten down.
+    Ok(results.into_values().flatten().collect())
+}
+
+/// Match a single pattern against a sorted listing of candidates.
+///
+/// For exact and suffixed patterns (The majority of wildcards we encounter),
+/// we binary search the vector (Thus it must be sorted), to find the left-most
+/// match, then iterate until we find a non-match to more efficiently search
+/// directories. Other wildcards are still supported, but they don't have anything
+/// better than plain exhaustive iteration.
+#[inline]
+fn match_patterns(base: &str, listings: &[String]) -> Set<String> {
+    // For exact finds (e.g libtest.so), or suffixed (i.e libtest*),
+    // we can use a faster binary search via partition_point.
+    if !base.contains('*') || base.ends_with('*') {
+        // Grab a prefix library if it exists.
+        let prefix = base.strip_suffix('*').unwrap_or(base);
+
+        // Binary search to the left-most match.
+        let start = listings.partition_point(|s| basename(s) < prefix);
+
+        // Iterate until we reach a non-map to find all candidates.
+        let end = listings[start..]
+            .iter()
+            .position(|s| !basename(s).starts_with(prefix))
+            .map_or(Some(listings.len()), |pos| start.checked_add(pos));
+
+        end.map_or_default(|end| listings[start..end].iter().cloned().collect())
+
+    // Otherwise, just use our old method of ripping through everything.
+    } else {
+        listings
+            .par_iter()
+            .filter(|name| match_wildcard(base, name))
+            .cloned()
+            .collect()
+    }
 }

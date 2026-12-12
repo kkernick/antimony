@@ -196,10 +196,8 @@ impl super::BackingStore for Store {
             && table.contains_key(name)
         {
             true
-        } else if !self.read {
-            self.backend.exists(name, object)
         } else {
-            false
+            !self.read && self.backend.exists(name, object)
         }
     }
 

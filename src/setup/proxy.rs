@@ -5,7 +5,7 @@ use crate::{
     fab::{
         bin::BINARY_ROOTS,
         get_libraries,
-        lib::{add_sof, mount_roots},
+        lib::{mount_roots, write_sof},
     },
     setup::syscalls,
     shared::{
@@ -21,7 +21,6 @@ use crate::{
 use anyhow::Result;
 use inotify::WatchMask;
 use landlock::ruleset::{Filesystem, Network, Scope};
-use rayon::prelude::*;
 use spawn::{Spawner, StreamMode};
 use std::{
     fs::{self, File},
@@ -62,19 +61,12 @@ pub fn run(
     // access the proxy's sandbox through the user bus. Still, we
     // have the means to do this, so might as well. The real
     // paranoia is below.
-    if harden {
-        as_effective!(Result<()>, {
-            if create_path(sof.as_path())? {
-                let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
-                if landlock {
-                    libraries.extend(get_libraries(&utility)?);
-                }
-                libraries
-                    .into_par_iter()
-                    .try_for_each(|library| add_sof(&sof, &library, &cache))?;
-            }
-            Ok(())
-        })?;
+    if harden && as_effective!({ create_path(sof.as_path()) })? {
+        let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
+        if landlock {
+            libraries.extend(get_libraries(&utility)?);
+        }
+        write_sof(&sof, &cache, &libraries)?;
     }
 
     let path = which("xdg-dbus-proxy")?;

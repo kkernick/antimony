@@ -18,7 +18,7 @@
     reason = "We don't support 32 bit addresses"
 )]
 
-use crate::shared::{Set, ThreadMap, syscalls};
+use crate::shared::{Set, ThreadMap, ThreadSet, syscalls};
 use anyhow::{Result, anyhow, bail};
 use nix::{
     libc::{
@@ -32,9 +32,10 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     mem,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs},
     ptr,
     sync::LazyLock,
+    time::Duration,
 };
 
 /// Hostnames learned from intercepted DNS traffic.
@@ -55,20 +56,12 @@ pub const IOVEC_SIZE: usize = 16;
 /// Maximum DNS wire name length in encoded form.
 const MAX_NAME: usize = 254;
 
-/// Maximum amount of addresses to hold onto for the next sweep.
-pub const MAX_PENDING_RECVS: usize = 64;
+/// Cache of resolved hostnames to IP addresses.
+static RESOLVED: LazyLock<ThreadMap<String, Set<IpAddr>>> = LazyLock::new(ThreadMap::default);
 
-/// Recorded receives, bounded to keep the sweep cheap.
-static PENDING_RECVS: LazyLock<ThreadMap<u32, Vec<PendingRecv>>> =
-    LazyLock::new(ThreadMap::default);
-
-/// A receive syscall whose buffers were recorded at notify entry, to be
-/// swept once at the next notification.
-#[derive(Clone, Copy)]
-struct PendingRecv {
-    call: NetworkCall,
-    args: [u64; 6],
-}
+/// Resolver addresses observed from intercepted DNS traffic (port 53).
+/// Used to query the same resolver the child uses, ensuring identical responses.
+pub static RESOLVERS: LazyLock<ThreadSet<IpAddr>> = LazyLock::new(ThreadSet::default);
 
 /// The fields of an msghdr we actually care about.
 pub struct MsgHdr {
@@ -265,84 +258,171 @@ impl NetworkCall {
     }
 }
 
-/// Record a recv-family syscall for sweeping.
-///
-/// When we encounter a receive call, we cannot actually probe the returned information (Importantly for us, resolved DNS),
-/// because SECCOMP stops before the syscall is run. However, the most common pattern is getting the DNS record (Using recv),
-/// then immediately connecting to it (Which we also intercept), so keeping a small tally of recv calls, and checking their
-/// address on subsequent notifications can help recover more addresses.
-#[allow(clippy::significant_drop_tightening)]
-pub fn record_pending_recv(pid: u32, call: i32, args: &[u64; 6]) {
-    if let Some(net_call) = NetworkCall::new(call)
-        && matches!(
-            net_call,
-            NetworkCall::RecvFrom | NetworkCall::RecvMMsg | NetworkCall::RecvMsg
-        )
-    {
-        let mut pending = PENDING_RECVS.entry(pid).or_default();
-
-        if pending.len() < MAX_PENDING_RECVS {
-            pending.push(PendingRecv {
-                call: net_call,
-                args: *args,
-            });
-        }
+/// Resolve a hostname to IP addresses and cache the result.
+pub fn resolve(hostname: &str) -> Option<Set<IpAddr>> {
+    if hostname.is_empty() {
+        return None;
     }
-}
 
-/// Sweep recorded receive buffers for DNS responses.
-#[allow(clippy::unreachable)]
-pub fn sweep_pending_recv(pid: u32) -> Result<()> {
-    if let Some(mut pending) = PENDING_RECVS.get_mut(&pid) {
-        for p in pending.drain(..) {
-            match p.call {
-                NetworkCall::RecvFrom => {
-                    let buf_ptr = p.args[1];
-                    let len = (p.args[2].min(MAX_PACKET as u64)) as usize;
-                    if buf_ptr != 0
-                        && len >= 12
-                        && let Ok(pkt) = read_child_mem(pid, buf_ptr, len)
-                    {
-                        harvest_dns_packet(&pkt);
-                    }
-                }
-                NetworkCall::RecvMsg => {
-                    if p.args[1] != 0
-                        && let Ok(hdr) = read_child_mem(pid, p.args[1], MSGHDR_SIZE)
-                        && let Ok(Some(m)) = MsgHdr::new(&hdr)
-                    {
-                        let _ = harvest_iov_packets(pid, m.iov_ptr, m.iov_count, None);
-                    }
-                }
+    // Check cache first
+    if let Some(cached) = RESOLVED.get(hostname) {
+        let value = cached.value().clone();
+        return Some(value);
+    }
 
-                NetworkCall::RecvMMsg => {
-                    let vec_ptr = p.args[1];
-                    let vlen = (p.args[2].min(MAX_VECTOR as u64)) as usize;
-                    if vec_ptr != 0
-                        && vlen != 0
-                        && let Some(total) = vlen.checked_mul(MMSGHDR_SIZE)
-                        && let Ok(vec) = read_child_mem(pid, vec_ptr, total)
-                    {
-                        for entry in vec.as_chunks::<MMSGHDR_SIZE>().0 {
-                            if let Ok(got) = entry[56..64].try_into() {
-                                let got = u64::from_ne_bytes(got) as usize;
-                                if got != 0
-                                    && let Ok(Some(m)) = MsgHdr::new(&entry[..MSGHDR_SIZE])
-                                    && m.iov_ptr != 0
-                                    && m.iov_count != 0
-                                {
-                                    let _ =
-                                        harvest_iov_packets(pid, m.iov_ptr, m.iov_count, Some(got));
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => unreachable!(),
+    // Try to use observed resolvers first
+    let ips = if RESOLVERS.is_empty() {
+        let addrs = (hostname, 0).to_socket_addrs().ok()?;
+        let ips: Set<IpAddr> = addrs.map(|addr| addr.ip()).collect();
+        if ips.is_empty() { None } else { Some(ips) }
+    } else {
+        let mut ips = Set::default();
+        let query = build_dns_query(hostname)?;
+
+        for resolver in RESOLVERS.iter() {
+            let addr = SocketAddr::new(*resolver.key(), 53);
+            if let Ok(response) = query_resolver(addr, &query)
+                && let Some(resolved) = parse_dns_response(&response)
+            {
+                ips.extend(resolved);
             }
         }
+
+        if ips.is_empty() { None } else { Some(ips) }
+    }?;
+
+    if ips.is_empty() {
+        return None;
     }
-    Ok(())
+
+    // Cache the result
+    RESOLVED.insert(hostname.to_owned(), ips.clone());
+    Some(ips)
+}
+
+/// Build a minimal DNS query for a hostname.
+fn build_dns_query(hostname: &str) -> Option<Vec<u8>> {
+    let mut query = Vec::with_capacity(64);
+    query.extend_from_slice(&[0x00, 0x00]); // ID
+    query.extend_from_slice(&[0x01, 0x00]); // Flags: RD=1
+    query.extend_from_slice(&[0x00, 0x01]); // QDCOUNT=1
+    query.extend_from_slice(&[0x00, 0x00]); // ANCOUNT=0
+    query.extend_from_slice(&[0x00, 0x00]); // NSCOUNT=0
+    query.extend_from_slice(&[0x00, 0x00]); // ARCOUNT=0
+
+    // QNAME: length-prefixed labels
+    for label in hostname.split('.') {
+        if label.is_empty() {
+            continue;
+        }
+        if label.len() > 63 {
+            return None;
+        }
+        query.push(label.len() as u8);
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.push(0x00); // Root label
+    query.extend_from_slice(&[0x00, 0x01]); // QTYPE=A
+    query.extend_from_slice(&[0x00, 0x01]); // QCLASS=IN
+
+    Some(query)
+}
+
+/// Send a DNS query to a resolver and return the response.
+fn query_resolver(addr: SocketAddr, query: &[u8]) -> Result<Vec<u8>> {
+    use std::net::UdpSocket;
+
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+    socket.connect(addr)?;
+    socket.send(query)?;
+
+    let mut buf = vec![0u8; MAX_PACKET];
+    let n = socket.recv(&mut buf)?;
+    buf.truncate(n);
+
+    Ok(buf)
+}
+
+/// Parse a DNS response and extract A records.
+#[allow(clippy::arithmetic_side_effects)]
+fn parse_dns_response(response: &[u8]) -> Option<Set<IpAddr>> {
+    if response.len() < 12 {
+        return None;
+    }
+    let ancount = u16::from_be_bytes([response[6], response[7]]) as usize;
+    if ancount == 0 {
+        return None;
+    }
+
+    let mut pos = 12;
+    loop {
+        if pos >= response.len() {
+            return None;
+        }
+        let len = response[pos] as usize;
+        pos += 1;
+        if len == 0 {
+            break;
+        }
+        if len > 63 || pos + len > response.len() {
+            return None;
+        }
+        pos += len;
+    }
+
+    pos += 4;
+    let mut ips = Set::default();
+    for _ in 0..ancount {
+        if pos + 10 > response.len() {
+            break;
+        }
+
+        // Compressed pointer
+        if response[pos] & 0xC0 == 0xC0 {
+            pos += 2;
+        } else {
+            loop {
+                if pos >= response.len() {
+                    return None;
+                }
+                let len = response[pos] as usize;
+                pos += 1;
+                if len == 0 {
+                    break;
+                }
+                if len > 63 {
+                    return None;
+                }
+                pos += len;
+            }
+        }
+
+        if pos + 10 > response.len() {
+            break;
+        }
+
+        let rtype = u16::from_be_bytes([response[pos], response[pos + 1]]);
+        let rdlen = u16::from_be_bytes([response[pos + 8], response[pos + 9]]) as usize;
+        pos += 10;
+
+        if rtype == 1 && rdlen == 4 {
+            // A record
+            if pos + 4 <= response.len() {
+                let ip = Ipv4Addr::new(
+                    response[pos],
+                    response[pos + 1],
+                    response[pos + 2],
+                    response[pos + 3],
+                );
+                ips.insert(IpAddr::V4(ip));
+            }
+        }
+
+        pos += rdlen;
+    }
+
+    if ips.is_empty() { None } else { Some(ips) }
 }
 
 /// Wildcard parents of a host or IP address.
@@ -365,14 +445,11 @@ pub fn ip_wildcard_matches(pattern: &str, ip: IpAddr) -> bool {
     let candidate = ip.to_string();
     let pattern_parts: Vec<_> = pattern.split('.').collect();
     let candidate_parts: Vec<_> = candidate.split('.').collect();
-    if pattern_parts.len() == candidate_parts.len() {
-        pattern_parts
+    pattern_parts.len() == candidate_parts.len()
+        && pattern_parts
             .iter()
             .zip(candidate_parts.iter())
             .all(|(p, c)| *p == "*" || p == c)
-    } else {
-        false
-    }
 }
 
 /// Check whether an IP address belongs to a CIDR network.
@@ -543,71 +620,6 @@ pub fn iovec_qname(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<St
     )
 }
 
-/// Read a possibly-compressed DNS name from `pkt` at `pos`.
-/// Returns (name, offset just past the name in the original stream).
-fn read_dns_name(pkt: &[u8], mut pos: usize) -> Option<(String, usize)> {
-    let mut labels = Vec::new();
-    let mut total = 0usize;
-    let mut jumped = false;
-    let mut end = pos;
-
-    for _ in 0..128 {
-        let len = *pkt.get(pos)? as usize;
-
-        let p1 = pos.checked_add(1)?;
-        let p2 = pos.checked_add(2)?;
-
-        match len & 0xC0 {
-            0xC0 => {
-                let lo = *pkt.get(p1)? as usize;
-                let target = ((len & 0x3F) << 8) | lo;
-
-                if target >= pos || target >= pkt.len() {
-                    return None;
-                }
-
-                if !jumped {
-                    end = p2;
-                    jumped = true;
-                }
-
-                pos = target;
-            }
-
-            0x00 if len == 0 => {
-                if !jumped {
-                    end = p1;
-                }
-
-                return Some((labels.join("."), end));
-            }
-
-            0x00 => {
-                let encoded_len = len.checked_add(1)?;
-                total = total.checked_add(encoded_len)?;
-
-                if total > MAX_NAME {
-                    return None;
-                }
-
-                let label_end = p1.checked_add(len)?;
-                let label = pkt.get(p1..label_end)?;
-
-                if !label.is_ascii() {
-                    return None;
-                }
-
-                labels.push(str::from_utf8(label).ok()?.to_ascii_lowercase());
-
-                pos = label_end;
-            }
-
-            _ => return None,
-        }
-    }
-    None
-}
-
 /// Read multiple iovecs
 #[allow(clippy::arithmetic_side_effects)]
 fn read_iovec_packet(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<Vec<u8>>> {
@@ -646,186 +658,6 @@ fn read_iovec_packet(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<
     } else {
         Ok(Some(packet))
     }
-}
-
-/// Record A/AAAA mappings and CNAME aliases from a DNS response packet.
-/// Returns true when at least one address mapping was harvested.
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::similar_names,
-    clippy::too_many_lines
-)]
-fn harvest_dns_packet(pkt: &[u8]) -> bool {
-    // Handle TCP DNS framing. The receive buffer may be larger than the
-    // actual response, so don't require the framed length to equal pkt.len().
-    if pkt.len() >= 14 {
-        let tcp_len = u16::from_be_bytes([pkt[0], pkt[1]]) as usize;
-        if tcp_len >= 12
-            && tcp_len.checked_add(2).is_some_and(|end| end <= pkt.len())
-            && harvest_dns_packet(&pkt[2..2 + tcp_len])
-        {
-            return true;
-        }
-    }
-
-    if pkt.len() < 12
-        || pkt[2] & 0x80 == 0
-        || pkt[2] & 0x78 != 0
-        || pkt[2] & 0x02 != 0
-        || pkt[3] & 0x0F != 0
-    {
-        return false;
-    }
-
-    let qdcount = u16::from_be_bytes([pkt[4], pkt[5]]) as usize;
-    let ancount = u16::from_be_bytes([pkt[6], pkt[7]]) as usize;
-    let nscount = u16::from_be_bytes([pkt[8], pkt[9]]) as usize;
-    let arcount = u16::from_be_bytes([pkt[10], pkt[11]]) as usize;
-
-    let mut pos = 12;
-
-    for _ in 0..qdcount {
-        if let Some((_, name_end)) = read_dns_name(pkt, pos)
-            && let Some(next) = name_end.checked_add(4)
-            && next <= pkt.len()
-        {
-            pos = next;
-        } else {
-            return false;
-        }
-    }
-
-    let Some(record_count) = ancount
-        .checked_add(nscount)
-        .and_then(|n| n.checked_add(arcount))
-    else {
-        return false;
-    };
-    if record_count == 0 {
-        return false;
-    }
-
-    let mut cnames = Vec::new();
-    let mut addresses = Vec::new();
-
-    for _ in 0..record_count {
-        let Some((name, name_end)) = read_dns_name(pkt, pos) else {
-            break;
-        };
-        let Some(rdata) = name_end.checked_add(10) else {
-            break;
-        };
-        if rdata > pkt.len() {
-            break;
-        }
-
-        let rtype = u16::from_be_bytes([pkt[name_end], pkt[name_end + 1]]);
-        let class = u16::from_be_bytes([pkt[name_end + 2], pkt[name_end + 3]]);
-        let rdlen = u16::from_be_bytes([pkt[name_end + 8], pkt[name_end + 9]]) as usize;
-
-        let Some(rdata_end) = rdata.checked_add(rdlen) else {
-            break;
-        };
-        if rdata_end > pkt.len() {
-            break;
-        }
-
-        if class == 1 {
-            let name = name.trim_end_matches('.').to_owned();
-            match rtype {
-                // A
-                1 if rdlen == 4 => {
-                    let ip =
-                        Ipv4Addr::new(pkt[rdata], pkt[rdata + 1], pkt[rdata + 2], pkt[rdata + 3]);
-                    addresses.push((name, IpAddr::V4(ip)));
-                }
-                // CNAME
-                5 => {
-                    if let Some((target, target_end)) = read_dns_name(pkt, rdata)
-                        && target_end == rdata_end
-                        && !target.is_empty()
-                    {
-                        cnames.push((name, target));
-                    }
-                }
-                // AAAA
-                28 if rdlen == 16 => {
-                    if let Ok(octets) = <[u8; 16]>::try_from(&pkt[rdata..rdata_end]) {
-                        addresses.push((name, IpAddr::V6(Ipv6Addr::from(octets))));
-                    }
-                }
-
-                _ => {}
-            }
-        }
-        pos = rdata_end;
-    }
-    let mut harvested = false;
-    for (name, ip) in &addresses {
-        DNS.entry(*ip).or_default().insert(name.clone());
-        harvested = true;
-    }
-
-    for (alias, target) in &cnames {
-        for (owner, ip) in &addresses {
-            let mut current = target.as_str();
-            for _ in 0..16 {
-                if current == owner {
-                    DNS.entry(*ip).or_default().insert(alias.clone());
-                    harvested = true;
-                    break;
-                }
-                if let Some((_, next)) = cnames.iter().find(|(name, _)| name == current) {
-                    current = next;
-                } else {
-                    break;
-                }
-            }
-        }
-    }
-    harvested
-}
-
-/// Walk an iovec array in child memory and harvest every buffer that
-/// parses as a DNS response. Returns true if at least one parsed.
-fn harvest_iov_packets(
-    pid: u32,
-    iov_ptr: u64,
-    iov_count: usize,
-    received: Option<usize>,
-) -> Result<bool> {
-    if iov_ptr == 0 || iov_count == 0 {
-        return Ok(false);
-    }
-
-    let count = iov_count.min(MAX_VECTOR);
-    let total = count
-        .checked_mul(IOVEC_SIZE)
-        .ok_or_else(|| anyhow!("iovec array size overflow"))?;
-
-    let iovs = read_child_mem(pid, iov_ptr, total)?;
-    let mut any = false;
-    let mut remaining = received.unwrap_or(usize::MAX);
-
-    for iov in iovs.as_chunks::<IOVEC_SIZE>().0 {
-        if remaining == 0 {
-            break;
-        }
-        let base = u64::from_ne_bytes(iov[0..8].try_into()?);
-        let capacity = u64::from_ne_bytes(iov[8..16].try_into()?).min(MAX_PACKET as u64) as usize;
-        let len = capacity.min(remaining);
-        remaining = remaining.saturating_sub(len);
-
-        if base == 0 || len < 12 {
-            continue;
-        }
-        if let Ok(pkt) = read_child_mem(pid, base, len)
-            && harvest_dns_packet(&pkt)
-        {
-            any = true;
-        }
-    }
-    Ok(any)
 }
 
 /// Read the destination address out of a connect or sendto syscall.
