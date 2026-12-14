@@ -483,7 +483,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()>
     info!("Creating symlink in ~/.local/bin");
     let local = HOME_PATH.join(".local").join("bin");
     match create_path(local.as_path()) {
-        Ok(false) => {
+        Ok(true) => {
             println!("Creating a local bin folder at ~/.local/bin. You may need to update your PATH if you want
             to launch sandboxed applications from the command line without the explicit path.");
         }

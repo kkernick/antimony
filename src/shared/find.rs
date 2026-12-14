@@ -8,7 +8,7 @@ use crate::{
 use anyhow::Result;
 use log::trace;
 use rayon::prelude::*;
-use std::{borrow::Cow, fs};
+use std::{borrow::Cow, fs, path::Path};
 
 /// Each directory is indexed based on filetype, and a list of those files.
 /// Sorted Vecs enable binary search for prefix/exact wildcard patterns.
@@ -194,7 +194,7 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
 /// This avoids redundant crawls and cache lookups when resolving many
 /// patterns.s
 pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
-    let mut results: Map<&str, Set<String>> = Map::default();
+    let mut results: Map<String, Set<String>> = Map::default();
     let object = if lib {
         Object::Libraries
     } else {
@@ -205,33 +205,19 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
     // For the lib case, dir starts empty and is resolved per-root below.
     // If the item is cached, add that to the results and don't add it to
     // resolved so it isn't evaluated.
-    let resolved: Map<&str, (Cow<'_, str>, &str)> = patterns
+    let resolved: Set<&str> = patterns
         .iter()
         .filter_map(|pattern| {
             if let Ok(Some(cached)) = get_cache(pattern, object) {
-                results.insert(pattern, cached);
+                results.insert(pattern.to_owned(), cached);
                 None
             } else {
-                let mut dir: Cow<'_, str> = if lib {
-                    Cow::Borrowed("")
-                } else {
-                    Cow::Borrowed("/usr/bin")
-                };
-                let mut base = pattern.as_str();
-
-                if let Some(i) = base.rfind('/')
-                    && let Some(i) = i.checked_add(1)
-                {
-                    let prefix = if lib { "" } else { dir.as_ref() };
-                    dir = Cow::Owned(format!("{}/{}", prefix, &base[..i]));
-                    base = &base[i..];
-                }
-                Some((pattern.as_str(), (dir, base)))
+                Some(pattern.as_str())
             }
         })
         .collect();
 
-    trace!("{results:?}");
+    trace!("{results:?} for {resolved:?}");
     if !resolved.is_empty() {
         // For the lib case, we match against every root.
         let roots: Vec<String> = if lib {
@@ -240,52 +226,53 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
             vec!["/usr/bin".to_owned()]
         };
 
-        for root in &roots {
-            // Determine which patterns apply to this root.
-            let mut applicable: Vec<(&str, &str)> = Vec::new();
-            for (pattern, (dir, base)) in &resolved {
-                if !lib || dir.as_ref().is_empty() || dir.as_ref() == root {
-                    applicable.push((pattern, base));
-                }
-            }
-
-            // Crawl the root directory once.
-            let crawled = crawl_dir(root)?;
-            let listings = match filter {
-                WildcardFilter::Files => {
-                    let mut combined = crawled.get(&DirType::File).cloned().unwrap_or_default();
-                    if let Some(links) = crawled.get(&DirType::Link) {
-                        combined.extend(links.iter().cloned());
-                    }
-                    combined.sort_unstable();
-                    combined
-                }
-                WildcardFilter::Directories => {
-                    crawled.get(&DirType::Dir).cloned().unwrap_or_default()
-                }
-            };
-
-            // Match all patterns against this listing.
-            for (pattern, base) in applicable {
-                let matched = match_patterns(base, &listings);
-                results.entry(pattern).or_default().extend(matched);
-            }
-        }
-
-        results = results
-            .into_iter()
-            .filter_map(|(pattern, result)| {
-                // If we had to manually look up the data, write the cache
-                if resolved.contains_key(pattern) {
-                    write_cache(pattern, result, object)
-                        .map_or_default(|result| Some((pattern, result)))
-
-                // Otherwise, just return the cached data
+        let mut directories = Map::default();
+        for pattern in &resolved {
+            let mut local = Set::default();
+            for root in &roots {
+                let (path, base) = if let Some(i) = pattern.rfind('/')
+                    && let Some(i) = i.checked_add(1)
+                {
+                    (
+                        Cow::Owned(format!("{root}/{}", &pattern[..i])),
+                        &pattern[i..],
+                    )
                 } else {
-                    Some((pattern, result))
+                    (Cow::Borrowed(root), *pattern)
+                };
+
+                if Path::new(path.as_ref()).exists() {
+                    trace!("Crawling {path} for {base}");
+
+                    let crawled = if let Some(cached) = directories.get(path.as_ref()) {
+                        cached
+                    } else {
+                        let crawled = crawl_dir(&path)?;
+                        directories.insert(path.to_string(), crawled);
+                        directories.get(path.as_ref()).unwrap()
+                    };
+
+                    let listings = match filter {
+                        WildcardFilter::Files => {
+                            let mut combined =
+                                crawled.get(&DirType::File).cloned().unwrap_or_default();
+                            if let Some(links) = crawled.get(&DirType::Link) {
+                                combined.extend(links.iter().cloned());
+                            }
+                            combined.sort_unstable();
+                            combined
+                        }
+                        WildcardFilter::Directories => {
+                            crawled.get(&DirType::Dir).cloned().unwrap_or_default()
+                        }
+                    };
+
+                    let matched = match_patterns(base, &listings);
+                    local.extend(matched);
                 }
-            })
-            .collect();
+            }
+            results.insert(pattern.to_string(), write_cache(pattern, local, object)?);
+        }
     }
 
     trace!("{results:?}");

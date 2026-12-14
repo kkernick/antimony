@@ -64,7 +64,7 @@ fn main() -> anyhow::Result<()> {
                 .join(hash)
                 .with_extension("cache");
             if profile.exists() {
-                let mut profile: Profile = bitcode::deserialize(fs::read(profile)?.as_slice())?;
+                let mut profile: Profile = toml::from_str(&fs::read_to_string(profile)?)?;
                 if let Some(features) = profile.features.take() {
                     profile_features.extend(features);
                 }
