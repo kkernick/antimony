@@ -107,18 +107,16 @@ pub fn add_file(
     contents: &str,
     op: FileMode,
     policy: &mut Option<LandlockPolicy>,
+    sys_dir: &Path,
 ) -> Result<()> {
-    let path = direct_path(file);
+    let path = direct_path(file, sys_dir);
     create_parent(path.as_path())?;
-    let f = if let Ok(mut file) = File::create_new(&path) {
+    if let Ok(mut file) = File::create_new(&path) {
         let contents = resolve(Cow::Borrowed(contents));
         file.write_all(contents.as_bytes())?;
-        file
-    } else {
-        File::open(path)?
-    };
-
-    let fd = OwnedFd::from(f);
+        file.sync_all()?;
+    }
+    let fd = OwnedFd::from(File::open(path)?);
     handle.args_i(["--file", &format!("{}", fd.as_raw_fd()), file]);
     handle.fd_i(fd);
     handle.args_i(["--chmod", op.chmod(), file]);
@@ -205,7 +203,14 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                 for mode in FILE_MODES {
                     if let Some(files) = direct.get(&mode) {
                         files.iter().try_for_each(|(file, contents)| {
-                            add_file(&args.handle, file, contents, mode, &mut args.policy)
+                            add_file(
+                                &args.handle,
+                                file,
+                                contents,
+                                mode,
+                                &mut args.policy,
+                                &args.sys_dir,
+                            )
                         })?;
                     }
                 }

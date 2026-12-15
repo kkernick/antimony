@@ -245,7 +245,6 @@ fn parse(
             // LDD can't deal with them. Programs used in the script, however,
             // will be added if the themselves are ELF binaries.
             else if magic[0] == b'#' {
-                log::trace!("Shell Script: {resolved}");
                 if include_self {
                     ret.scripts.insert(resolved.to_string());
                 }
@@ -272,13 +271,8 @@ fn parse(
                         .map(|token| token.trim_prefix("#!").to_owned()),
                 );
 
-                let interp = header
-                    .trim_start_matches("#!")
-                    .split(' ')
-                    .next()
-                    .unwrap_or_default();
-                let is_shell = interp.ends_with("sh");
-                if in_bin(&resolved) && is_shell {
+                // Resolve shell commands for scripts
+                if header.ends_with("sh") {
                     #[rustfmt::skip]
                     let out: Set<_> = Spawner::abs(utility("dumper"))
                         .args([
@@ -392,7 +386,12 @@ fn handle_localize(
     clippy::unwrap_used,
     reason = "The unwrapped Arc is only used in a scoped Rayon iterator."
 )]
-pub fn collect(profile: &Profile, name: &str, instance: &Temp) -> Result<ParseReturn> {
+pub fn collect(
+    profile: &Profile,
+    name: &str,
+    instance: &Temp,
+    sys_dir: &Path,
+) -> Result<ParseReturn> {
     let mut ret = ParseReturn::default();
     let resolved = Arc::new(ThreadSet::<String>::default());
     resolved.insert(profile.app_path(name).to_string());
@@ -462,7 +461,7 @@ pub fn collect(profile: &Profile, name: &str, instance: &Temp) -> Result<ParseRe
             {
                 x.par_iter()
                     .filter_map(|(file, _)| {
-                        let path = direct_path(file);
+                        let path = direct_path(file, sys_dir);
                         handle_localize(
                             &path.to_string_lossy(),
                             instance,
@@ -666,7 +665,10 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
         let parsed = if let Ok(Some(parsed)) = get_cache(&bin_cache, Object::Binaries) {
             parsed
         } else {
-            let parsed = timer!("::collect", collect(info.profile, info.name, info.instance))?;
+            let parsed = timer!(
+                "::collect",
+                collect(info.profile, info.name, info.instance, info.sys_dir)
+            )?;
             write_cache(&bin_cache, parsed, Object::Binaries)?
         };
 

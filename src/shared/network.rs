@@ -1,15 +1,5 @@
 //! This file contains helpers for parsing networking syscalls.
 //!
-//! The Monitor can mediate network requests through two methods:
-//!
-//! 1. Directly intercepting send-kind syscalls, and particularly capturing connect and inspecting
-//!    the destination.
-//! 2. Indirectly intercepting recv-kind syscalls. Because we gain control before the syscall fires,
-//!    the Monitor records the address the response should be dumped to, and then checks it on subsequent
-//!    requests. This works because usually programs will connect to a DNS server to resolve a name, then
-//!    immediately connect to that resolved address. On the connect call, we can grab those resolutions
-//!    and use them to decide on whether the connect is permitted.
-//!
 //! We try and avoid asking the user to decide on raw IPs, since they're subject to change and aren't
 //! very informative.
 #![allow(clippy::missing_docs_in_private_items)]
@@ -32,7 +22,7 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     mem,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket},
     ptr,
     sync::LazyLock,
     time::Duration,
@@ -91,9 +81,6 @@ pub enum NetworkCall {
     SendTo,
     SendMsg,
     SendMMsg,
-    RecvFrom,
-    RecvMsg,
-    RecvMMsg,
 }
 impl NetworkCall {
     /// Construct a new `NetworkCall`. Returns `None` if the syscall isn't a networking syscall.
@@ -114,12 +101,6 @@ impl NetworkCall {
             Some(Self::SendMsg)
         } else if call == syscalls::get_num("sendmmsg").unwrap() {
             Some(Self::SendMMsg)
-        } else if call == syscalls::get_num("recvfrom").unwrap() {
-            Some(Self::RecvFrom)
-        } else if call == syscalls::get_num("recvmsg").unwrap() {
-            Some(Self::RecvMsg)
-        } else if call == syscalls::get_num("recvmmsg").unwrap() {
-            Some(Self::RecvMMsg)
         } else {
             None
         }
@@ -131,7 +112,6 @@ impl NetworkCall {
             Self::Connect => Some(1),
             Self::SendTo => Some(4),
             Self::SendMsg | Self::SendMMsg => Some(0),
-            _ => None,
         }
     }
 
@@ -196,7 +176,6 @@ impl NetworkCall {
 
                 Ok(destinations)
             }
-            _ => bail!("Cannot extract from recv-call"),
         }
     }
 
@@ -253,7 +232,7 @@ impl NetworkCall {
                     None
                 }
             }
-            _ => None,
+            Self::Connect => None,
         }
     }
 }
@@ -330,17 +309,13 @@ fn build_dns_query(hostname: &str) -> Option<Vec<u8>> {
 
 /// Send a DNS query to a resolver and return the response.
 fn query_resolver(addr: SocketAddr, query: &[u8]) -> Result<Vec<u8>> {
-    use std::net::UdpSocket;
-
     let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
     socket.connect(addr)?;
     socket.send(query)?;
-
     let mut buf = vec![0u8; MAX_PACKET];
     let n = socket.recv(&mut buf)?;
     buf.truncate(n);
-
     Ok(buf)
 }
 
@@ -729,9 +704,7 @@ pub fn read_destination(pid: u32, args: &[u64; 6], addr_arg: usize) -> Result<Op
 #[must_use]
 pub fn rdns(addr: SocketAddr) -> Option<String> {
     const HOST_LEN: u32 = 256;
-
     let mut host = [0 as libc::c_char; HOST_LEN as usize];
-
     let ret = unsafe {
         let (sa, len) = match addr {
             SocketAddr::V4(v4) => {

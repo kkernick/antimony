@@ -248,8 +248,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                         cached
                     } else {
                         let crawled = crawl_dir(&path)?;
-                        directories.insert(path.to_string(), crawled);
-                        directories.get(path.as_ref()).unwrap()
+                        directories.entry(path.to_string()).or_insert(crawled)
                     };
 
                     let listings = match filter {

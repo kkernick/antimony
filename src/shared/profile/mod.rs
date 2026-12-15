@@ -211,7 +211,6 @@ impl Profile {
             ..Default::default()
         };
 
-        extend_option(&mut profile.arguments, args.passthrough.take());
         extend_option(&mut profile.sandbox_args, args.sandbox_args.take());
         extend_cmdline(&mut profile.features, args.features.take());
         extend_cmdline(&mut profile.inherits, args.inherits.take());

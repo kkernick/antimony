@@ -16,7 +16,7 @@ pub mod which;
 
 use crate::shared::{
     config::CONFIG_FILE,
-    env::{AT_HOME, CACHE_DIR, SESSION_BUS},
+    env::{AT_HOME, SESSION_BUS},
 };
 use console::Term;
 use dashmap::{DashMap, DashSet};
@@ -201,8 +201,9 @@ pub fn logger(record: &Record, level: Level) -> bool {
 
 /// Get where direct files should be placed.
 #[inline]
-pub fn direct_path(file: &str) -> PathBuf {
-    CACHE_DIR.join(".direct").join(file.trim_prefix('/'))
+#[must_use]
+pub fn direct_path(file: &str, sys_dir: &Path) -> PathBuf {
+    sys_dir.join("direct").join(file.trim_prefix('/'))
 }
 
 #[cfg(debug_assertions)]

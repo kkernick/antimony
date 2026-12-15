@@ -6,16 +6,10 @@ use anyhow::Result;
 use std::{fs, path::Path};
 
 pub fn setup(args: &mut super::Args) -> Result<Vec<String>> {
-    let mut post_args = Vec::new();
-
-    if let Some(mut arguments) = args.profile.arguments.take() {
-        post_args.append(&mut arguments);
-    }
-
+    let mut post_args: Vec<_> = args.profile.arguments.take().unwrap_or_default();
     if let Some(passthrough) = &args.run.passthrough {
         post_args.extend(passthrough.iter().cloned());
     }
-
     if !post_args.is_empty() {
         let operation = match args.profile.files.take() {
             Some(mut files) => files.passthrough.take().unwrap_or(FileMode::ReadOnly),
@@ -43,15 +37,13 @@ pub fn setup(args: &mut super::Args) -> Result<Vec<String>> {
                             &contents,
                             operation,
                             &mut args.policy,
+                            &args.sys_dir,
                         )?;
                     }
                 }
                 *arg = dest;
             }
         }
-
-        return Ok(post_args);
     }
-
-    Ok(Vec::new())
+    Ok(post_args)
 }

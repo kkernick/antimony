@@ -113,11 +113,10 @@ pub enum Error {
 }
 
 /// Each Object, for iteration.
-pub static OBJECTS: [Object; 7] = [
+pub static OBJECTS: [Object; 6] = [
     Object::Profile,
     Object::Feature,
     Object::Directories,
-    Object::Wildcards,
     Object::Libraries,
     Object::Binaries,
     Object::Search,
@@ -129,7 +128,6 @@ pub enum Object {
     Profile,
     Feature,
     Directories,
-    Wildcards,
     Libraries,
     Binaries,
     Search,
@@ -140,7 +138,6 @@ impl Object {
             Self::Profile => "profiles",
             Self::Feature => "features",
             Self::Directories => "directories",
-            Self::Wildcards => "wildcards",
             Self::Libraries => "libraries",
             Self::Binaries => "binaries",
             Self::Search => "search",
