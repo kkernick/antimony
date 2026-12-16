@@ -102,9 +102,6 @@ pub enum Error {
     #[error("I/O Error: {0}")]
     Io(#[from] io::Error),
 
-    #[error("Database Error: {0}")]
-    Database(#[from] rusqlite::Error),
-
     #[error("Failed to change user: {0}")]
     User(#[from] user::Error),
 
@@ -198,7 +195,7 @@ pub fn load<
     {
         let path = PathBuf::from(name);
         if path.exists() {
-            return Ok(toml::from_str(&fs::read_to_string(path)?)?);
+            return Ok(toml::from_slice(&fs::read(path)?)?);
         }
     }
 

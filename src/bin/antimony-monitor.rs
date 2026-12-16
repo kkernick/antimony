@@ -13,8 +13,11 @@
 #![allow(unused_crate_dependencies)]
 
 use antimony::shared::{
-    self, Map, Set, create_parent, network::NetworkCall, profile::seccomp::SeccompPolicy as Policy,
-    stream::receive_fd, syscalls,
+    self, Map, Set, create_parent,
+    network::{NetworkCall, RESOLVERS, host_allowed, learn_hostname, rdns},
+    profile::seccomp::SeccompPolicy as Policy,
+    stream::receive_fd,
+    syscalls,
 };
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
@@ -373,6 +376,11 @@ pub fn notify_reader(
     mut denied: Set<String>,
     db_fd: Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<()> {
+    // Pre-resolve any hostnames in the allowed set to populate the DNS map.
+    for host in &allowed {
+        learn_hostname(host);
+    }
+
     // Allowed syscalls
     let mut allow_calls = Map::<_, Set<_>>::default();
 
@@ -427,10 +435,7 @@ pub fn notify_reader(
                         && let Some(net_call) = NetworkCall::new(call)
                         && let Some(i) = net_call.index()
                     {
-                        #[allow(clippy::wildcard_imports)]
                         let mut res = || -> Result<()> {
-                            use antimony::shared::network::*;
-
                             let net_fd = args[0];
                             let destinations = net_call.destinations(pid, &args, i)?;
                             let has_dns_destination =
@@ -476,10 +481,12 @@ pub fn notify_reader(
 
                                     match verdict {
                                         Verdict::Allow => {
-                                            allowed.insert(qname);
+                                            allowed.insert(qname.clone());
+                                            learn_hostname(&qname);
                                         }
                                         Verdict::Save => {
                                             allowed.insert(qname.clone());
+                                            learn_hostname(&qname);
                                             if let Err(e) = syscalls::send_packet(
                                                 name.clone(),
                                                 qname,
@@ -555,10 +562,12 @@ pub fn notify_reader(
 
                             match verdict {
                                 Verdict::Allow => {
-                                    allowed.insert(qname);
+                                    allowed.insert(qname.clone());
+                                    learn_hostname(&qname);
                                 }
                                 Verdict::Save => {
                                     allowed.insert(qname.clone());
+                                    learn_hostname(&qname);
                                     if let Err(e) = syscalls::send_packet(
                                         name.clone(),
                                         qname,

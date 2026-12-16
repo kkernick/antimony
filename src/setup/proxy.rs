@@ -174,11 +174,6 @@ pub fn run(
         proxy.output_i(StreamMode::Log(log::Level::Debug));
     }
 
-    let permit_call = |portal: &str| -> String {
-        let path = portal.replace('.', "/").to_ascii_lowercase();
-        format!("--call={portal}=org.freedesktop.DBus.Properties.*@{path}")
-    };
-
     if let Some(ipc) = &profile.ipc {
         if let Some(portals) = &ipc.portals {
             let desktop = "org.freedesktop.portal.Desktop";
@@ -198,6 +193,11 @@ pub fn run(
                 ]);
             }
         }
+
+        let permit_call = |portal: &str| -> String {
+            let path = portal.replace('.', "/").to_ascii_lowercase();
+            format!("--call={portal}=org.freedesktop.DBus.Properties.*@{path}")
+        };
 
         if let Some(sees) = &ipc.sees {
             for portal in sees {

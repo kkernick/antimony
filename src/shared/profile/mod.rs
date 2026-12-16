@@ -286,7 +286,7 @@ impl Profile {
             }
         }
 
-        let hash = profile.hash_str(&config)?;
+        let hash = format!("{}", profile.hash(&config)?);
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash, Object::Profile) {
             return Ok((toml::from_slice(bytes.as_slice())?, hash));
         }
@@ -501,17 +501,12 @@ impl Profile {
     }
 
     /// Get the numerical hash of the profile.
-    pub fn num_hash(&self, config: &Option<String>) -> Result<u64, Error> {
+    pub fn hash(&self, config: &Option<String>) -> Result<u64, Error> {
         let mut bytes = toml::to_string(&self)?.into_bytes();
         if let Some(config) = config {
             bytes.extend_from_slice(config.as_bytes());
         }
         Ok(FixedState::with_seed(0).hash_one(bytes))
-    }
-
-    /// Get the Profile's hash.
-    pub fn hash_str(&self, config: &Option<String>) -> Result<String, Error> {
-        Ok(format!("{}", self.num_hash(config)?))
     }
 
     /// Edit a profile.

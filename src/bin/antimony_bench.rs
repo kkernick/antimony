@@ -366,10 +366,14 @@ fn run(cli: RunArgs) -> Result<()> {
         .clone()
         .unwrap_or_else(|| vec![Benchmark::Cold, Benchmark::Hot]);
 
-    let mut args: Vec<Cow<'static, str>> = vec!["--shell=none"]
-        .into_iter()
-        .map(Cow::Borrowed)
-        .collect();
+    let mut args: Vec<Cow<'static, str>> = vec![
+        "--shell=none",
+        "--metrics",
+        "time_wall_clock:us,memory_peak_resident",
+    ]
+    .into_iter()
+    .map(Cow::Borrowed)
+    .collect();
 
     if cli.seccomp {
         args.push(Cow::Borrowed("--ignore-failure"));

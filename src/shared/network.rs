@@ -256,7 +256,7 @@ pub fn resolve(hostname: &str) -> Option<Set<IpAddr>> {
         if ips.is_empty() { None } else { Some(ips) }
     } else {
         let mut ips = Set::default();
-        let query = build_dns_query(hostname)?;
+        let query = build_dns_query_with_type(hostname, 1)?;
 
         for resolver in RESOLVERS.iter() {
             let addr = SocketAddr::new(*resolver.key(), 53);
@@ -279,8 +279,21 @@ pub fn resolve(hostname: &str) -> Option<Set<IpAddr>> {
     Some(ips)
 }
 
-/// Build a minimal DNS query for a hostname.
-fn build_dns_query(hostname: &str) -> Option<Vec<u8>> {
+/// Resolve a hostname and record the resulting IP mappings in the DNS map, so
+/// that later `rdns` lookups for those addresses can recover the hostname.
+pub fn learn_hostname(qname: &str) {
+    if qname.parse::<IpAddr>().is_ok() {
+        return;
+    }
+    if let Some(ips) = resolve(qname) {
+        for ip in ips {
+            DNS.entry(ip).or_default().insert(qname.to_owned());
+        }
+    }
+}
+
+/// Build a minimal DNS query for a hostname with an explicit QTYPE.
+fn build_dns_query_with_type(hostname: &str, qtype: u16) -> Option<Vec<u8>> {
     let mut query = Vec::with_capacity(64);
     query.extend_from_slice(&[0x00, 0x00]); // ID
     query.extend_from_slice(&[0x01, 0x00]); // Flags: RD=1
@@ -301,10 +314,133 @@ fn build_dns_query(hostname: &str) -> Option<Vec<u8>> {
         query.extend_from_slice(label.as_bytes());
     }
     query.push(0x00); // Root label
-    query.extend_from_slice(&[0x00, 0x01]); // QTYPE=A
+    query.extend_from_slice(&qtype.to_be_bytes()); // QTYPE
     query.extend_from_slice(&[0x00, 0x01]); // QCLASS=IN
 
     Some(query)
+}
+
+/// Build the reverse-DNS name for an IP address (in-addr.arpa / ip6.arpa).
+#[must_use]
+pub fn reverse_name(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            format!("{}.{}.{}.{}.in-addr.arpa", o[3], o[2], o[1], o[0])
+        }
+        IpAddr::V6(v6) => {
+            format!(
+                "{}.ip6.arpa",
+                v6.octets()
+                    .iter()
+                    .flat_map(|b| [*b >> 4, *b & 0xF])
+                    .map(|n| format!("{n:x}"))
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join(".")
+            )
+        }
+    }
+}
+
+/// Read a DNS name (with compression-pointer support) from a wire-format buffer.
+fn read_dns_name(buf: &[u8], pos: &mut usize) -> Option<String> {
+    let mut labels = Vec::new();
+    let mut return_pos = None;
+    let mut cur = *pos;
+
+    loop {
+        let len = *buf.get(cur)? as usize;
+        if len & 0xC0 == 0xC0 {
+            let second = *buf.get(cur.checked_add(1)?)? as usize;
+            let ptr = (len & 0x3F).checked_mul(256)?.checked_add(second)?;
+            return_pos.get_or_insert(cur.checked_add(2)?);
+            cur = ptr;
+        } else if len == 0 {
+            cur = cur.checked_add(1)?;
+            break;
+        } else {
+            cur = cur.checked_add(1)?;
+            let end = cur.checked_add(len)?;
+            labels.push(
+                str::from_utf8(buf.get(cur..end)?)
+                    .ok()?
+                    .to_ascii_lowercase(),
+            );
+            cur = end;
+        }
+    }
+
+    *pos = return_pos.unwrap_or(cur);
+    if labels.is_empty() {
+        None
+    } else {
+        Some(labels.join("."))
+    }
+}
+
+/// Parse a DNS response and extract the first PTR record's name.
+/// If no PTR record is found, falls back to the SOA RNAME in the authority section.
+#[allow(clippy::arithmetic_side_effects)]
+fn parse_ptr_response(response: &[u8]) -> Option<String> {
+    if response.len() < 12 {
+        return None;
+    }
+    let ancount = u16::from_be_bytes([response[6], response[7]]) as usize;
+    let nscount = u16::from_be_bytes([response[8], response[9]]) as usize;
+
+    // Skip the question section.
+    let mut pos = 12;
+    read_dns_name(response, &mut pos)?;
+    pos = pos.checked_add(4)?; // QTYPE + QCLASS
+
+    // Try to find a PTR record in the answer section.
+    for _ in 0..ancount {
+        read_dns_name(response, &mut pos)?;
+        if pos.checked_add(10)? > response.len() {
+            break;
+        }
+        let rtype = u16::from_be_bytes([response[pos], response[pos + 1]]);
+        let rdlen = u16::from_be_bytes([response[pos + 8], response[pos + 9]]) as usize;
+        pos = pos.checked_add(10)?;
+
+        if rtype == 12 {
+            let mut name_pos = pos;
+            if let Some(name) = read_dns_name(response, &mut name_pos) {
+                return Some(name.trim_end_matches('.').to_ascii_lowercase());
+            }
+        }
+        pos = pos.checked_add(rdlen)?;
+    }
+
+    // No PTR record found. Fall back to the SOA RNAME in the authority section.
+    // This is useful for IPs that don't have a PTR record but are associated with
+    // a domain via the SOA record (e.g., Azure IPs).
+    for _ in 0..nscount {
+        read_dns_name(response, &mut pos)?;
+        if pos.checked_add(10)? > response.len() {
+            break;
+        }
+        let rtype = u16::from_be_bytes([response[pos], response[pos + 1]]);
+        let rdlen = u16::from_be_bytes([response[pos + 8], response[pos + 9]]) as usize;
+        pos = pos.checked_add(10)?;
+
+        if rtype == 6 {
+            // SOA record: MNAME RNAME SERIAL REFRESH RETRY EXPIRE MINIMUM
+            // Skip MNAME and extract RNAME.
+            let mut mname_pos = pos;
+            read_dns_name(response, &mut mname_pos)?;
+            pos = mname_pos;
+
+            let mut rname_pos = pos;
+            if let Some(rname) = read_dns_name(response, &mut rname_pos) {
+                return Some(rname.trim_end_matches('.').to_ascii_lowercase());
+            }
+        }
+        pos = pos.checked_add(rdlen)?;
+    }
+
+    None
 }
 
 /// Send a DNS query to a resolver and return the response.
@@ -427,6 +563,80 @@ pub fn ip_wildcard_matches(pattern: &str, ip: IpAddr) -> bool {
             .all(|(p, c)| *p == "*" || p == c)
 }
 
+/// Check whether a destination port satisfies a rule's port specification.
+///
+/// The spec may be empty (any port), `*` (any port), a single port, or a
+/// `start-end` range. Anything else never matches.
+#[must_use]
+pub fn port_matches(spec: &str, port: u16) -> bool {
+    match spec {
+        "" | "*" => true,
+        spec if spec.contains('-') => {
+            let Some((start, end)) = spec.split_once('-') else {
+                return false;
+            };
+            let Ok(start) = start.parse::<u16>() else {
+                return false;
+            };
+            let Ok(end) = end.parse::<u16>() else {
+                return false;
+            };
+            port >= start && port <= end
+        }
+        spec => spec.parse::<u16>().is_ok_and(|p| p == port),
+    }
+}
+
+/// Split a rule entry into its address part and its port specification.
+///
+/// Handles bracketed IPv6 (`[::1]:53`), bare IPv4/CIDR with a port
+/// (`0.0.0.0/0:53`), bare IPv6 without a port (`2001:db8::1`), and
+/// port-only rules (`:53`, which match any address). A rule with no port
+/// constraint returns an empty port spec.
+#[must_use]
+pub fn split_rule(entry: &str) -> (&str, &str) {
+    if let Some(rest) = entry.strip_prefix('[')
+        && let Some(close) = rest.find(']')
+        && let Some(c1) = close.checked_add(1)
+    {
+        let addr = &rest[..close];
+        let port = rest[c1..].strip_prefix(':').unwrap_or("");
+        return (addr, port);
+    }
+
+    if let Some(port) = entry.strip_prefix(':') {
+        return ("*", port);
+    }
+
+    match entry.rsplit_once(':') {
+        Some((addr, port))
+            if addr.parse::<IpAddr>().is_ok()
+                || addr.contains('*')
+                || addr.split_once('/').is_some_and(|(n, p)| {
+                    n.parse::<IpAddr>().is_ok() && p.parse::<u8>().is_ok()
+                }) =>
+        {
+            (addr, port)
+        }
+        _ => (entry, ""),
+    }
+}
+
+/// Check whether a destination socket address matches an address rule.
+///
+/// The rule may be an exact IP, a CIDR network, a dotted wildcard pattern, or
+/// any combination of those with a port constraint (`:53`, `:8000-8100`, or
+/// `*`).
+#[must_use]
+pub fn addr_rule_matches(entry: &str, addr: &SocketAddr) -> bool {
+    let (addr_part, port_part) = split_rule(entry);
+    port_matches(port_part, addr.port())
+        && (addr_part.is_empty()
+            || addr_part == "*"
+            || ip_wildcard_matches(addr_part, addr.ip())
+            || cidr_contains(addr_part, addr.ip()))
+}
+
 /// Check whether an IP address belongs to a CIDR network.
 #[must_use]
 #[allow(
@@ -473,17 +683,35 @@ pub fn host_allowed(
     destinations: &[Option<SocketAddr>],
 ) -> Option<bool> {
     let parents = wildcard_parents(candidate);
-    let host_blocked = blocked.contains(candidate) || parents.iter().any(|w| blocked.contains(w));
-    let host_allowed = hosts.contains(candidate) || parents.iter().any(|w| hosts.contains(w));
+
+    // Hostname rules may carry a port constraint (e.g. `example.com:443`),
+    // which only makes sense against an actual destination port.
+    let host_matches = |rules: &Set<String>| {
+        rules.contains(candidate)
+            || parents.iter().any(|w| rules.contains(w))
+            || rules.iter().any(|entry| {
+                let (addr_part, port_part) = split_rule(entry);
+                // A rule like `microsoft.com` should match `azuredns-hostmaster.microsoft.com`
+                // because the candidate ends with `.microsoft.com`.
+                let domain_matches = addr_part == candidate
+                    || parents.iter().any(|w| w == addr_part)
+                    || candidate.ends_with(&format!(".{addr_part}"));
+                domain_matches
+                    && destinations
+                        .iter()
+                        .flatten()
+                        .any(|addr| port_matches(port_part, addr.port()))
+            })
+    };
+
+    let host_blocked = host_matches(blocked);
+    let host_allowed = host_matches(hosts);
 
     let ip_matches = |addr: &SocketAddr, rules: &Set<String>| {
         let ip = addr.ip();
         let ip_string = ip.to_string();
 
-        rules.contains(&ip_string)
-            || rules
-                .iter()
-                .any(|entry| cidr_contains(entry, ip) || ip_wildcard_matches(entry, ip))
+        rules.contains(&ip_string) || rules.iter().any(|entry| addr_rule_matches(entry, addr))
     };
 
     let ip_blocked = destinations
@@ -699,10 +927,50 @@ pub fn read_destination(pid: u32, args: &[u64; 6], addr_arg: usize) -> Result<Op
     }
 }
 
-/// Reverse-resolve an address via getnameinfo, requiring an actual name.
-#[allow(clippy::cast_possible_truncation)]
+/// Reverse-resolve an address.
+///
+/// Tries a real PTR query against the observed resolvers first, then falls back
+/// to hostnames learned from intercepted DNS traffic, and finally to
+/// getnameinfo.
 #[must_use]
 pub fn rdns(addr: SocketAddr) -> Option<String> {
+    if let Some(name) = ptr_rdns(addr.ip()) {
+        return Some(name);
+    }
+
+    if let Some(names) = DNS.get(&addr.ip())
+        && let Some(name) = names.iter().next()
+    {
+        return Some(name.clone());
+    }
+
+    getnameinfo_rdns(addr)
+}
+
+/// Reverse-resolve an address via a PTR query against the observed resolvers.
+fn ptr_rdns(ip: IpAddr) -> Option<String> {
+    if RESOLVERS.is_empty() {
+        return None;
+    }
+
+    let name = reverse_name(ip);
+    let query = build_dns_query_with_type(&name, 12)?;
+
+    for resolver in RESOLVERS.iter() {
+        let addr = SocketAddr::new(*resolver.key(), 53);
+        if let Ok(response) = query_resolver(addr, &query)
+            && let Some(resolved) = parse_ptr_response(&response)
+        {
+            return Some(resolved);
+        }
+    }
+
+    None
+}
+
+/// Reverse-resolve an address via getnameinfo, requiring an actual name.
+#[allow(clippy::cast_possible_truncation)]
+fn getnameinfo_rdns(addr: SocketAddr) -> Option<String> {
     const HOST_LEN: u32 = 256;
     let mut host = [0 as libc::c_char; HOST_LEN as usize];
     let ret = unsafe {
