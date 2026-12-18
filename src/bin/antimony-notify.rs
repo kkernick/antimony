@@ -1,6 +1,6 @@
 //! This file compiles into an interface to the Notification Portal.
 //! Effectively, it's notify-send, but in Rust.
-//! 
+//!
 //! Why? Two-fold:
 //!  1. We already have the notify framework, so removing a dependency is nice.
 //!  2. Due to Antimony being a setuid application, we aren't allowed to communicate

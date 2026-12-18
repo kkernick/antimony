@@ -1,14 +1,13 @@
 //! Export user-profiles
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
     create_path,
-    env::{AT_HOME, PWD},
+    env::PWD,
     store::{Object, SYSTEM_STORE, USER_STORE},
 };
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use clap::ValueHint;
-use nix::unistd::getcwd;
 use std::{fs, path::PathBuf};
 
 #[derive(clap::Args)]
@@ -21,55 +20,32 @@ pub struct Args {
     #[arg(short, long, value_hint = ValueHint::DirPath)]
     dest: Option<String>,
 
-    /// Target the feature set rather than the profile set.
+    /// What kind of object to export. Defaults to Profile
     #[arg(short, long)]
-    feature: bool,
+    object: Option<Object>,
 
     /// Target the system set rather than the user set.
     #[arg(short, long)]
     pub system: bool,
-
-    /// Export the SECCOMP database. Overrides --feature and --system
-    #[arg(long)]
-    pub seccomp: bool,
 }
 impl Args {
     pub fn run(self) -> Result<()> {
-        if self.seccomp {
-            let db = AT_HOME.join("seccomp").join("syscalls.db");
-            if db.exists() {
-                let dest = match self.dest {
-                    Some(path) => PathBuf::from(path),
-                    None => getcwd()?.join("syscalls.db"),
-                };
-
-                fs::copy(db, &dest)?;
-                println!("Exported to {}", dest.display());
-            } else {
-                return Err(anyhow!("No database exists!"));
-            }
-            return Ok(());
-        }
-
         let dest = self.dest.map_or_else(|| PWD.clone(), PathBuf::from);
-        let (table, kind) = if self.feature {
-            (Object::Feature, "feature")
-        } else {
-            (Object::Profile, "profile")
-        };
-
+        let object = self.object.unwrap_or(Object::Profile);
         let export = |name: &str| -> Result<()> {
             let content = if !self.system
-                && let Ok(user) = USER_STORE.borrow().fetch(name, table)
+                && let Ok(user) = USER_STORE.borrow().fetch(name, object)
             {
                 user
-            } else if let Ok(system) = SYSTEM_STORE.borrow().fetch(name, table) {
+            } else if object != Object::Seccomp
+                && let Ok(system) = SYSTEM_STORE.borrow().fetch(name, object)
+            {
                 system
             } else {
-                return Err(anyhow::anyhow!("No such {kind}: {name}"));
+                return Err(anyhow::anyhow!("No such {}: {name}", object.name()));
             };
 
-            fs::write(dest.join(name).with_extension("toml"), content)?;
+            fs::write(dest.join(name).with_extension(object.extension()), content)?;
             Ok(())
         };
 
@@ -77,7 +53,7 @@ impl Args {
         if let Some(object) = self.name {
             export(&object)
         } else {
-            for object in USER_STORE.borrow().get(table)? {
+            for object in USER_STORE.borrow().get(object)? {
                 export(&object)?;
             }
             Ok(())

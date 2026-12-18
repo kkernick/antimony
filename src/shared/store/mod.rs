@@ -14,17 +14,10 @@ use crate::shared::{
     Map, Set,
     env::{AT_CONFIG, CACHE_DIR, USER_NAME},
 };
+use clap::ValueEnum;
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
-use std::{
-    any::Any,
-    error,
-    fmt::{self, Display},
-    fs, io,
-    path::PathBuf,
-    string,
-    sync::LazyLock,
-};
+use std::{error, fmt, fs, io, path::PathBuf, string, sync::LazyLock};
 use thiserror::Error;
 
 pub static CACHE: Mutex<Option<bool>> = Mutex::new(None);
@@ -36,24 +29,20 @@ pub struct Store {
 impl Store {
     pub fn init(t: StoreType) -> Self {
         let backing: Box<dyn BackingStore + Send + Sync> = match t {
-            StoreType::System => Box::new(file::Store::new(
-                &format!("{}", AT_CONFIG.display()),
-                "toml",
-            )),
+            StoreType::System => Box::new(file::Store::new(&format!("{}", AT_CONFIG.display()))),
 
-            StoreType::User => Box::new(file::Store::new(
-                &format!("{}/{}", AT_CONFIG.display(), USER_NAME.as_str()),
-                "toml",
-            )),
+            StoreType::User => Box::new(file::Store::new(&format!(
+                "{}/{}",
+                AT_CONFIG.display(),
+                USER_NAME.as_str()
+            ))),
             StoreType::Cache => {
-                let cache: Box<dyn BackingStore + Send + Sync> = Box::new(file::Store::new(
-                    &format!("{}", CACHE_DIR.display()),
-                    "cache",
-                ));
+                let cache: Box<dyn BackingStore + Send + Sync> =
+                    Box::new(file::Store::new(&format!("{}", CACHE_DIR.display())));
 
                 let value = *CACHE.lock();
                 if let Some(read) = value {
-                    let name = format!("{t}_cache");
+                    let name = format!("{}_cache", t.name());
                     Box::new(mem::Store::new(&name, cache, read))
                 } else {
                     cache
@@ -74,18 +63,18 @@ pub static SYSTEM_STORE: LazyLock<Store> = LazyLock::new(|| Store::init(StoreTyp
 pub static USER_STORE: LazyLock<Store> = LazyLock::new(|| Store::init(StoreType::User));
 pub static CACHE_STORE: LazyLock<Store> = LazyLock::new(|| Store::init(StoreType::Cache));
 
-#[derive(PartialEq, Eq, Copy, Clone, Hash)]
+#[derive(PartialEq, Eq, Copy, Clone, Hash, ValueEnum)]
 pub enum StoreType {
     System,
     User,
     Cache,
 }
-impl Display for StoreType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl StoreType {
+    const fn name(self) -> &'static str {
         match self {
-            Self::System => write!(f, "system"),
-            Self::User => write!(f, "user"),
-            Self::Cache => write!(f, "memory"),
+            Self::System => "system",
+            Self::User => "user",
+            Self::Cache => "memory",
         }
     }
 }
@@ -110,34 +99,48 @@ pub enum Error {
 }
 
 /// Each Object, for iteration.
-pub static OBJECTS: [Object; 6] = [
+pub static OBJECTS: [Object; 7] = [
     Object::Profile,
     Object::Feature,
-    Object::Directories,
-    Object::Libraries,
-    Object::Binaries,
+    Object::Directory,
+    Object::Library,
+    Object::Binary,
     Object::Search,
+    Object::Seccomp,
 ];
 
 /// The kinds of things a backend can store.
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, ValueEnum, Debug)]
 pub enum Object {
     Profile,
     Feature,
-    Directories,
-    Libraries,
-    Binaries,
+    Directory,
+    Library,
+    Binary,
     Search,
+    Seccomp,
 }
 impl Object {
-    const fn name(self) -> &'static str {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Profile => "profiles",
             Self::Feature => "features",
-            Self::Directories => "directories",
-            Self::Libraries => "libraries",
-            Self::Binaries => "binaries",
+            Self::Directory => "directories",
+            Self::Library => "libraries",
+            Self::Binary => "binaries",
             Self::Search => "search",
+            Self::Seccomp => "seccomp",
+        }
+    }
+
+    /// The file extension for the object
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Profile | Self::Feature => "toml",
+            Self::Directory | Self::Library | Self::Binary | Self::Search => "cache",
+            Self::Seccomp => "policy",
         }
     }
 }
@@ -150,11 +153,10 @@ impl fmt::Display for Object {
 /// The abstraction layer that each backend must implement. This simply defines
 /// an interface that Antimony can use to read/write to a backend.
 pub trait BackingStore {
-    /// Resolve the Store as an Any for down-casting
-    fn as_any(&self) -> &dyn Any;
-
-    /// Whether the store is resident to the instance, or is non-memory backed.
-    fn resident(&self) -> bool;
+    /// Persist any buffered writes to the underlying backend.
+    fn flush(&self) -> Result<(), Error> {
+        Ok(())
+    }
 
     /// Fetch an object as a string.
     fn fetch(&self, name: &str, object: Object) -> Result<String, Error>;
@@ -191,7 +193,7 @@ pub fn load<
     // Try and load a file absolutely if the file is given.
     if std::path::Path::new(name)
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(object.extension()))
     {
         let path = PathBuf::from(name);
         if path.exists() {
@@ -205,18 +207,6 @@ pub fn load<
 
     let str = SYSTEM_STORE.borrow().fetch(name, object)?;
     Ok(toml::from_str(&str)?)
-}
-
-/// Export the entire store into memory.
-#[inline]
-pub fn export(store: &dyn BackingStore) -> Map<Object, Set<String>> {
-    let mut map = Map::default();
-    for object in OBJECTS {
-        if let Ok(objects) = store.get(object) {
-            map.insert(object, objects);
-        }
-    }
-    map
 }
 
 #[cfg(test)]
@@ -255,7 +245,7 @@ mod tests {
     #[test]
     fn file_backend() {
         if AT_HOME.as_path() == PWD.as_path() && PWD.join("config").exists() {
-            let store = file::Store::new(&format!("{}", AT_CONFIG.display()), "toml");
+            let store = file::Store::new(&format!("{}", AT_CONFIG.display()));
             backend_test(Box::new(store));
         }
     }

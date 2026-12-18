@@ -12,7 +12,7 @@ use std::{
 
 pub static CONFIG_FILE: LazyLock<ConfigFile> = LazyLock::new(digest_config);
 
-pub fn digest_config() -> ConfigFile {
+fn digest_config() -> ConfigFile {
     let mut config = ConfigFile::new(Path::new("/etc/antimony.toml"));
     if let Ok(iter) = fs::read_dir("/etc/antimony.d") {
         for drop_in in iter.into_iter().filter_map(Result::ok) {

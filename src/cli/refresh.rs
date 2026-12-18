@@ -1,5 +1,5 @@
 //! Refresh installed profiles.
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::{
     cli::run,
@@ -75,13 +75,9 @@ impl Args {
     pub fn run(self) -> Result<()> {
         if self.clean_seccomp {
             as_effective!({
-                syscalls::clean_database()?;
-                syscalls::with_conn(|conn| -> Result<()> {
-                    conn.execute("VACUUM;", [])?;
-                    conn.execute("ANALYZE;", [])?;
-                    info!("Optimized!");
-                    Ok(())
-                })
+                syscalls::clean()?;
+                info!("Cleaned!");
+                Ok::<(), anyhow::Error>(())
             })?;
             return Ok(());
         }

@@ -15,10 +15,6 @@ use user::Mode;
 /// An error for hooks.
 #[derive(Debug, Error)]
 pub enum HookError {
-    /// If the path and content are both missing
-    #[error("Hooks need a path or content")]
-    Missing,
-
     /// If the hook doesn't support attaching
     #[error("This hook cannot be attached")]
     Attach,

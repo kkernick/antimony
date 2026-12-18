@@ -1,6 +1,9 @@
 //! Note the bulk of SECCOMP logic is in shared. This just attaches the Filter to a process.
 
-use std::thread;
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    thread::{self, JoinHandle},
+};
 
 use crate::shared::{
     Set,
@@ -29,6 +32,7 @@ pub fn install_filter(
         Option<Vec<String>>,
         Option<Vec<String>>,
     ),
+    monitor: &mut Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 ) -> Result<()> {
     // Get our syscalls for this process.
     if let Some((filter, fd, audit)) =
@@ -86,13 +90,14 @@ pub fn install_filter(
             if let Some(policy) = network.0 {
                 handle.args_i(["--network", &policy.to_string().to_lowercase()]);
 
-                let mut allowed = syscalls::with_conn(|conn| syscalls::get_urls(conn, name));
+                let policy = syscalls::SeccompPolicy::load(name);
+                let mut allowed = policy.allow_urls;
                 allowed.extend(network.1.unwrap_or_default());
                 for host in allowed {
                     handle.args_i(["--allow-url", &host]);
                 }
 
-                let mut denied = syscalls::with_conn(|conn| syscalls::denied_urls(conn, name));
+                let mut denied = policy.deny_urls;
                 denied.extend(network.2.unwrap_or_default());
                 for host in denied {
                     handle.args_i(["--deny-url", &host]);
@@ -103,15 +108,20 @@ pub fn install_filter(
             }
             monitor_parent.associate(handle.spawn()?);
 
-            thread::spawn(move || {
-                syscalls::packet_reader(r);
+            let term = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&term);
+            let thread = thread::spawn(move || {
+                syscalls::packet_reader(r, flag);
             });
+
+            *monitor = Some((thread, term));
         }
     }
     Ok(())
 }
 
-// Install the filter, if we need it.
+// Install the filter, if we need it. Returns the packet-reader's termination
+// flag, or None if no reader was spawned.
 pub fn setup(args: &mut super::Args) -> Result<()> {
     // SECCOMP uses the elf binaries populated by the binary fabricator.
     let seccomp = args.profile.seccomp;
@@ -145,6 +155,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             &args.handle,
             lockdown,
             network,
+            &mut args.monitor,
         )?;
     }
     Ok(())

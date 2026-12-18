@@ -67,7 +67,7 @@ pub struct LandlockPolicy {
     pub paths: Option<Map<String, Set<ruleset::Filesystem>>>,
 
     /// Ports
-    pub ports: Option<Map<u64, Set<ruleset::Network>>>,
+    pub ports: Option<Map<u16, Set<ruleset::Network>>>,
 }
 impl LandlockPolicy {
     pub fn construct_ruleset(self) -> Result<Ruleset, landlock::Error> {

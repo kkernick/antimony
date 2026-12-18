@@ -173,7 +173,7 @@ fn parse(
         Cow::Owned(path.replace("/sbin/", "/bin/"))
     };
 
-    if let Ok(Some(cache)) = get_cache::<Cache>(&path, Object::Binaries) {
+    if let Ok(Some(cache)) = get_cache::<Cache>(&path, Object::Binary) {
         return Ok(cache);
     }
 
@@ -316,7 +316,7 @@ fn parse(
             t,
             parse: Some(ret),
         },
-        Object::Binaries,
+        Object::Binary,
     )
 }
 
@@ -512,8 +512,19 @@ pub fn update_dirs(str: &str, directories: &mut Set<String>) {
 ///
 /// Using canonicalize on this would return us to /usr/bin, and we'd skip adding /etc/alternatives
 /// entirely.
+///
+/// We use `SYMLOOP_MAX` (40) as an upper bound for traversal.
 #[must_use]
-pub fn walk_link(path: &Path, mut dirs: Set<PathBuf>) -> Set<PathBuf> {
+pub fn walk_link(path: &Path, dirs: Set<PathBuf>) -> Set<PathBuf> {
+    walk_link_inner(path, dirs, 40)
+}
+
+/// Bounded link walker.
+fn walk_link_inner(path: &Path, mut dirs: Set<PathBuf>, remaining: usize) -> Set<PathBuf> {
+    if remaining == 0 {
+        return dirs;
+    }
+
     if let Ok(mut link) = fs::read_link(path) {
         if !link.is_absolute()
             && let Some(parent) = path.parent()
@@ -529,7 +540,7 @@ pub fn walk_link(path: &Path, mut dirs: Set<PathBuf>) -> Set<PathBuf> {
                 dirs.insert(dir.to_owned());
             }
         }
-        walk_link(&link, dirs)
+        walk_link_inner(&link, dirs, remaining.saturating_sub(1))
     } else {
         dirs
     }
@@ -662,14 +673,14 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
         );
         info.handle.args_i(["--dir", "/usr/bin"]);
         let bin_cache = format!("{}-bin", info.instance.name());
-        let parsed = if let Ok(Some(parsed)) = get_cache(&bin_cache, Object::Binaries) {
+        let parsed = if let Ok(Some(parsed)) = get_cache(&bin_cache, Object::Binary) {
             parsed
         } else {
             let parsed = timer!(
                 "::collect",
                 collect(info.profile, info.name, info.instance, info.sys_dir)
             )?;
-            write_cache(&bin_cache, parsed, Object::Binaries)?
+            write_cache(&bin_cache, parsed, Object::Binary)?
         };
 
         let elf_binaries = Arc::new(ThreadSet::default());

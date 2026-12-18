@@ -7,7 +7,6 @@
 use crate::shared::{Map, Set, create_parent, store::Object};
 use rayon::prelude::*;
 use std::{
-    any::Any,
     fs::{self, File},
     io::Write,
     path::PathBuf,
@@ -18,17 +17,13 @@ use user::as_effective;
 pub struct Store {
     /// The path where files are stored
     path: String,
-
-    /// The extension to give files
-    extension: &'static str,
 }
 impl Store {
     /// Construct a new File Store
     #[must_use]
-    pub fn new(path: &str, extension: &'static str) -> Self {
+    pub fn new(path: &str) -> Self {
         Self {
             path: path.to_owned(),
-            extension,
         }
     }
 
@@ -36,7 +31,7 @@ impl Store {
     #[inline]
     fn path(&self, name: &str, object: Object) -> PathBuf {
         PathBuf::from(format!("{}/{}/{}", self.path, object.name(), name))
-            .with_extension(self.extension)
+            .with_extension(object.extension())
     }
 
     /// Get the path of a category of object
@@ -46,16 +41,6 @@ impl Store {
     }
 }
 impl super::BackingStore for Store {
-    #[inline]
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    #[inline]
-    fn resident(&self) -> bool {
-        false
-    }
-
     #[inline]
     fn fetch(&self, name: &str, object: Object) -> Result<String, super::Error> {
         Ok(fs::read_to_string(self.path(name, object))?)

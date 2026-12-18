@@ -173,7 +173,7 @@ pub fn match_wildcard(wild: &str, name: &str) -> bool {
 /// Get all executable files in a directory. This is very expensive.
 pub fn dir(dir: &str) -> Result<Set<String>> {
     timer!("::find::dir", {
-        if let Ok(Some(libraries)) = get_cache::<Set<String>>(dir, Object::Directories) {
+        if let Ok(Some(libraries)) = get_cache::<Set<String>>(dir, Object::Directory) {
             return Ok(libraries.into_iter().collect());
         }
         let crawled = recursive_crawl(dir, None)?
@@ -183,7 +183,7 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
             .filter_map(|lib| ldd(&lib).ok())
             .flatten()
             .collect();
-        Ok(write_cache(dir, crawled, Object::Directories)?)
+        Ok(write_cache(dir, crawled, Object::Directory)?)
     })
 }
 
@@ -196,9 +196,9 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
 pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
     let mut results: Map<String, Set<String>> = Map::default();
     let object = if lib {
-        Object::Libraries
+        Object::Library
     } else {
-        Object::Binaries
+        Object::Binary
     };
 
     // Resolve each pattern's (dir, base) pair up front.

@@ -1,17 +1,14 @@
 //! Environment Variables Antimony needs defined.
 
 use crate::shared::{create_path, which};
-use anyhow::Result;
 use log::{info, warn};
 use nix::{
     libc::getpwuid,
     unistd::{AccessFlags, access},
 };
 use std::{
-    env::{self, temp_dir},
+    env,
     ffi::CString,
-    fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -44,24 +41,14 @@ pub static CACHE_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
         || as_effective!(access(&cache_dir, AccessFlags::W_OK).is_err())
     {
         info!(
-            "Cache dir ({}) not-writable. Pivoting to /tmp",
+            "Cache dir ({}) not-writable. Pivoting to user cache",
             cache_dir.display()
         );
-        cache_dir = temp_dir().join(format!("antimony-{}", USER.effective.as_raw()));
-        let result: Result<()> = as_effective!({
-            create_path(cache_dir.as_path()).unwrap();
-            fs::set_permissions(&cache_dir, fs::Permissions::from_mode(0o755))?;
-            Ok(())
-        });
-
-        if result.is_err() {
-            warn!("Cannot create the cache directory safely! This is a security hole!");
-            create_path(cache_dir.as_path()).unwrap();
-            if create_path(cache_dir.as_path()).unwrap() {
-                fs::set_permissions(&cache_dir, fs::Permissions::from_mode(0o755))
-                    .expect("Failed to set permissions for cache!");
-            }
-        }
+        cache_dir = PathBuf::from(
+            env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{}/.cache", HOME.as_str())),
+        );
+        cache_dir = cache_dir.join("antimony");
+        as_effective!({ create_path(cache_dir.as_path()).unwrap() });
     }
     cache_dir
 });

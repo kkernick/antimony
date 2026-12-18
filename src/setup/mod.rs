@@ -33,6 +33,8 @@ use std::{
     borrow::Cow,
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicBool},
+    thread::JoinHandle,
 };
 use temp::Temp;
 use user::as_effective;
@@ -56,6 +58,9 @@ struct Args<'a> {
     /// 1. Landlock isn't supported
     /// 2. We are using a cached version.
     pub policy: Option<LandlockPolicy>,
+
+    /// A thread spawned to handle monitor requests.
+    pub monitor: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 }
 
 /// The information passed back to `run`.
@@ -68,6 +73,7 @@ pub struct Info {
     pub home: Option<String>,
     pub sys_dir: PathBuf,
     pub policy: Option<LandlockPolicy>,
+    pub monitor: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
     pub watches: Set<WatchDescriptor>,
     pub inotify: Inotify,
 }
@@ -295,6 +301,7 @@ pub fn setup<'a>(
         instance: &instance,
         run: args,
         policy,
+        monitor: None,
     };
 
     timer!("::proxy", proxy::setup(&mut a))?;
@@ -302,6 +309,9 @@ pub fn setup<'a>(
     timer!("::env", env::setup(&mut a))?;
     timer!("::fab", fab::setup(&mut a))?;
     timer!("::file", files::setup(&mut a))?;
+
+    // The packet-reader thread holds its own copy of the flag, so we only need to
+    // keep the Arc around to flip it once the sandbox has exited.
     timer!("::syscalls", syscalls::setup(&mut a))?;
 
     // If we're dry-running, and are running under a single profile, flush as
@@ -318,6 +328,7 @@ pub fn setup<'a>(
         name: name.into_owned(),
         handle: a.handle,
         post,
+        monitor: a.monitor,
         profile: a.profile,
         watches: a.watches,
         inotify: a.inotify,

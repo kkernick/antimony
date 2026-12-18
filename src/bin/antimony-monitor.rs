@@ -2,14 +2,6 @@
 //! database, to be used for profile generation.
 //!
 //! It also captures networking information and stores that.
-//!
-//! The monitor accepts seccomp-notify FDs over a Unix socket (sent by the
-//! sandboxed launcher), mediates the flagged syscalls, and persists any
-//! newly observed syscall/binary pairs — and, in network mode, any
-//! user-approved hosts — into the profile database.
-//!
-//! The monitor does not run with effective privileges; you must pass a FD
-//! in the --fd argument and capture the `Packet`s, and store them as needed.
 #![allow(unused_crate_dependencies)]
 
 use antimony::shared::{
@@ -381,6 +373,8 @@ pub fn notify_reader(
         learn_hostname(host);
     }
 
+    let policy = syscalls::SeccompPolicy::load(&name);
+
     // Allowed syscalls
     let mut allow_calls = Map::<_, Set<_>>::default();
 
@@ -617,11 +611,13 @@ pub fn notify_reader(
                         if let entry = saved.entry(path.clone()).or_default()
                             && !entry.contains(&call)
                         {
-                            if network.is_some()
-                                && let Ok(calls) = syscalls::with_conn(|conn| {
-                                    syscalls::get_binary_syscalls(conn, &path)
-                                })
-                                && calls.contains(&call)
+                            // If the syscall is already saved for this binary, allow it
+                            // without asking, regardless of whether network monitoring is
+                            // enabled.
+                            if policy
+                                .binaries
+                                .get(&path)
+                                .is_some_and(|calls| calls.contains(&call))
                             {
                                 allow_calls.entry(path).or_default().insert(call);
                                 return;

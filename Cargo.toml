@@ -27,7 +27,6 @@ nix = { version = "0.32.0", default-features = false, features = ["socket", "uio
 path-clean = { version = "1.0.1", default-features = false }
 parking_lot = { version = "0.13.0", default-features = false }
 rayon = { version = "1.10.0", default-features = false }
-rusqlite = { version = "0.43.0", default-features = false }
 serde = { version = "1.0.219", features = ["derive", "std"], default-features = false }
 thiserror = { version = "2.0.17", default-features = false, features = ["std"] }
 toml = { version = "1.1.2", default-features = false, features = ["display", "parse", "serde", "fast_hash"] }

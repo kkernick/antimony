@@ -1,8 +1,7 @@
 //! Edit profiles/features, Create New Ones, and Modify the Default.
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
-    Set,
     landlock::{RO, RW, RX, WX},
     store::{Object, SYSTEM_STORE, USER_STORE},
     syscalls,
@@ -117,102 +116,67 @@ impl Args {
                 "Landlock cannot enforce thread synchronization. This is unlikely to be a security issue, as the policy is enforced before the application is launched.",
             );
         } else if self.seccomp {
-            match self.name {
-                // Get Profile/Binary information depending on a path.
-                Some(name) => {
-                    let urls = syscalls::with_conn(|conn| -> Result<_> {
-                        let tx = conn.transaction()?;
-                        let urls = syscalls::get_urls(&tx, &name);
-                        tx.commit()?;
-                        Ok(urls)
-                    })?;
+            if let Some(name) = self.name {
+                let policy = syscalls::SeccompPolicy::load(&name);
 
-                    let calls: Set<i32> = if name.contains('/') {
-                        syscalls::with_conn(|conn| -> Result<_> {
-                            let tx = conn.transaction()?;
-                            let calls = syscalls::get_binary_syscalls(&tx, &name)?;
-                            tx.commit()?;
-                            Ok(calls)
-                        })?
-                    } else {
-                        let (syscalls, _) = syscalls::get_calls(&name, &Set::default(), None);
-                        syscalls.into_iter().collect()
-                    };
-                    let mut syscalls = calls
-                        .into_iter()
-                        .filter_map(|e| Syscall::get_name(e).ok())
-                        .collect::<Vec<_>>();
+                let mut syscalls: Vec<_> = policy
+                    .binaries
+                    .values()
+                    .flatten()
+                    .copied()
+                    .filter_map(|e| Syscall::get_name(e).ok())
+                    .collect();
 
-                    syscalls.sort();
-                    println!(
-                        "{} =>\n\tCALLS: {}\n\tURLS: {}",
-                        style(name).italic().magenta(),
-                        style(syscalls.join(" ")).bold(),
-                        urls.into_iter().collect::<Vec<_>>().join(" ")
-                    );
+                syscalls.sort();
+                println!(
+                    "{} =>\n\tCALLS: {}\n\tURLS: {}",
+                    style(name).italic().magenta(),
+                    style(syscalls.join(" ")).bold(),
+                    policy.allow_urls.into_iter().collect::<Vec<_>>().join(" ")
+                );
+            } else {
+                // Get information on everything in the store.
+                // Profile info.
+                println!("{}", style("\n=== Profiles ===").bold());
+                if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
+                    for profile in profiles {
+                        let policy = syscalls::SeccompPolicy::load(&profile);
+
+                        println!("{}:", style(profile).italic().magenta());
+                        println!("\tBinaries:");
+                        for binary in policy.binaries.keys() {
+                            println!("\t\t - {}", style(binary).italic());
+                        }
+                        println!("\tPermitted URLs:");
+                        for url in policy.allow_urls {
+                            println!("\t\t - {}", style(url).underlined().green());
+                        }
+                        println!("\tBlocked URLs:");
+                        for url in policy.deny_urls {
+                            println!("\t\t - {}", style(url).underlined().red());
+                        }
+                    }
                 }
 
-                // Get information on everything in the database.
-                None => {
-                    syscalls::with_conn(|conn| -> Result<()> {
-                        let tx = conn.transaction()?;
-
-                        // Profile info.
-                        println!("{}", style("\n=== Profiles ===").bold());
-                        let mut stmt = tx.prepare("SELECT name FROM profiles")?;
-                        for profile in stmt.query_map([], |row| row.get::<_, String>(0))?.flatten()
-                        {
-                            let mut stmt = tx.prepare(
-                                "SELECT b.path
-                              FROM profiles p
-                              JOIN profile_binaries pb ON pb.profile_id = p.id
-                              JOIN binaries b ON b.id = pb.binary_id
-                              WHERE p.name = ?1",
-                            )?;
-
-                            let binaries: Vec<String> = stmt
-                                .query_map([&profile], |row| row.get::<_, String>(0))?
-                                .flatten()
+                // Binary information.
+                println!("{}", style("\n=== Binaries ===").bold());
+                if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
+                    for profile in profiles {
+                        let policy = syscalls::SeccompPolicy::load(&profile);
+                        for (path, calls) in policy.binaries {
+                            let mut syscalls: Vec<_> = calls
+                                .into_iter()
+                                .filter_map(|e| Syscall::get_name(e).ok())
                                 .collect();
-
-                            let urls: Vec<_> =
-                                syscalls::get_urls(&tx, &profile).into_iter().collect();
-                            let blocked: Vec<_> =
-                                syscalls::denied_urls(&tx, &profile).into_iter().collect();
-
-                            println!("{}:", style(profile).italic().magenta());
-                            println!("\tBinaries:");
-                            for binary in binaries {
-                                println!("\t\t - {}", style(binary).italic());
-                            }
-                            println!("\tPermitted URLs:");
-                            for url in urls {
-                                println!("\t\t - {}", style(url).underlined().green());
-                            }
-                            println!("\tBlocked URLs:");
-                            for url in blocked {
-                                println!("\t\t - {}", style(url).underlined().red());
-                            }
+                            syscalls.sort();
+                            println!(
+                                "{} => {}",
+                                style(path).italic().magenta(),
+                                style(syscalls.join(" ")).bold()
+                            );
+                            println!();
                         }
-
-                        // Binary information.
-                        println!("{}", style("\n=== Binaries ===").bold());
-                        let mut stmt = tx.prepare("SELECT path FROM binaries")?;
-                        for path in stmt.query_map([], |row| row.get::<_, String>(0))?.flatten() {
-                            if let Ok(syscalls) = syscalls::get_binary_syscalls(&tx, &path) {
-                                let mut syscalls: Vec<_> =
-                                    syscalls::get_names(syscalls).into_iter().collect();
-                                syscalls.sort();
-                                println!(
-                                    "{} => {}",
-                                    style(path).italic().magenta(),
-                                    style(syscalls.join(" ")).bold()
-                                );
-                                println!();
-                            }
-                        }
-                        Ok(())
-                    })?;
+                    }
                 }
             }
         } else {

@@ -71,7 +71,7 @@ pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
 /// Parse the host ld.so.cache to extract roots
 #[allow(clippy::arithmetic_side_effects)]
 fn parse_cache(filepath: &str) -> Result<Set<String>> {
-    let roots = if let Ok(bytes) = CACHE_STORE.borrow().bytes("ld.so", Object::Libraries) {
+    let roots = if let Ok(bytes) = CACHE_STORE.borrow().bytes("ld.so", Object::Library) {
         bitcode::deserialize(bytes.as_slice())?
     } else {
         let mut file = File::open(filepath)?;
@@ -131,7 +131,7 @@ fn parse_cache(filepath: &str) -> Result<Set<String>> {
         }
         CACHE_STORE.borrow().dump(
             "ld.so",
-            Object::Libraries,
+            Object::Library,
             bitcode::serialize(&roots)?.as_slice(),
         )?;
         roots

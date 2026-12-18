@@ -1,5 +1,5 @@
 //! Edit profiles/features, Create New Ones, and Modify the Default.
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
     env::AT_CONFIG,
@@ -43,7 +43,8 @@ impl Args {
                 if let Ok(str) = system {
                     (str, false)
                 } else {
-                    let str = fs::read_to_string(AT_CONFIG.join(kind).with_extension("toml"))?;
+                    let str =
+                        fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
                     SYSTEM_STORE.borrow().store(&self.name, table, &str)?;
                     (str, true)
                 }
@@ -58,7 +59,8 @@ impl Args {
         } else {
             (
                 {
-                    let str = fs::read_to_string(AT_CONFIG.join(kind).with_extension("toml"))?;
+                    let str =
+                        fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
                     USER_STORE.borrow().store(&self.name, table, &str)?;
                     str
                 },

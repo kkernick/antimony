@@ -258,7 +258,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in bind {
                 policy_ports.insert(
-                    u64::from(*port),
+                    *port,
                     [Network::BindTCP, Network::BindUDP].into_iter().collect(),
                 );
             }
@@ -268,7 +268,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in connect {
                 policy_ports.insert(
-                    u64::from(*port),
+                    *port,
                     [Network::ConnectTCP, Network::SendUDP]
                         .into_iter()
                         .collect(),
@@ -393,6 +393,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                     &args.handle,
                     false,
                     network,
+                    &mut args.monitor,
                 )?;
             }
 

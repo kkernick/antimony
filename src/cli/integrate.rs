@@ -1,21 +1,18 @@
 //! Integrate a profile into the DE.
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
-use crate::{
-    cli::{Cli, Command},
-    shared::{
-        create_parent, create_path,
-        env::{CONFIG_HOME, DATA_HOME, HOME_PATH, SESSION_BUS},
-        profile::{
-            Profile,
-            ipc::Portal::{Documents, FileChooser},
-        },
-        remove_file,
-        which::{AntimonyWhich, which},
+use crate::shared::{
+    create_parent, create_path,
+    env::{CONFIG_HOME, DATA_HOME, HOME_PATH, SESSION_BUS},
+    profile::{
+        Profile,
+        ipc::Portal::{Documents, FileChooser},
     },
+    remove_file,
+    which::{AntimonyWhich, which},
 };
 use anyhow::{Context, Result, anyhow};
-use clap::{Parser, ValueEnum, ValueHint};
+use clap::{ValueEnum, ValueHint};
 use heck::ToTitleCase;
 use log::info;
 use spawn::Spawner;
@@ -27,22 +24,6 @@ use std::{
     path::Path,
 };
 use user::{Mode, USER, UserScope};
-
-/// Create integrate arguments from subcommand passthrough.
-#[allow(clippy::unreachable)]
-pub fn integrate_vec(profile: &str, mut passthrough: Vec<String>) -> self::Args {
-    let mut command: Vec<String> = vec!["antimony", "integrate", profile]
-        .into_iter()
-        .map(String::from)
-        .collect();
-
-    command.append(&mut passthrough);
-    let cli = Cli::parse_from(command);
-    match cli.command {
-        Command::Integrate(args) => args,
-        _ => unreachable!(),
-    }
-}
 
 #[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args, Default)]

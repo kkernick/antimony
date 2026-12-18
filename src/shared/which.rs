@@ -35,10 +35,8 @@ static WHICH: LazyLock<cache::Cache<String, Cow<'static, str>>> =
 
 /// Resolve the provided path in the environment's PATH variable.
 ///
-/// Note that this implementation will return a path as-is if it exists,
-/// which means that if binary exists in the current folder, it will
-/// be resolved to that. It will also just return absolute paths as-is,
-/// even if they aren't executable.
+/// If the path exists and starts with one of the PATH entries, it is returned as-is.
+/// Otherwise, the path is searched for within each PATH entry.
 ///
 /// ## Errors
 /// `Error::NotFound`: If the path could not be found.
@@ -46,7 +44,9 @@ pub fn which(path: &str) -> Result<&'static str, WhichError> {
     if let Some(resolved) = WHICH.get(path) {
         Ok(resolved)
     } else {
-        let resolved = if Path::new(path).exists() {
+        let resolved = if Path::new(path).exists()
+            && PATH.iter().any(|root| Path::new(path).starts_with(root))
+        {
             path.to_owned()
         } else {
             PATH.par_iter()

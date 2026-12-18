@@ -1,5 +1,5 @@
 //! Run a profile.
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::{
     cli::{self, Command},
@@ -19,12 +19,12 @@ use crate::{
     },
     timer,
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
 use heck::ToTitleCase;
 use nix::{errno::Errno, sys::signal::Signal};
 use spawn::{HandleError, Spawner, StreamMode};
-use std::{borrow::Cow, env, fs, thread, time::Duration};
+use std::{borrow::Cow, env, fs, sync::atomic::Ordering, thread, time::Duration};
 use user::{Mode, as_effective};
 
 #[derive(clap::Args, Default)]
@@ -492,6 +492,14 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
         let mut handle = timer!("::spawn", info.handle.spawn())?;
         mem::flush();
         let code = handle.wait_and();
+
+        // Tell the monitor thread to shut down, if it was spawned.
+        if let Some((thread, term)) = info.monitor.take() {
+            term.store(true, Ordering::Relaxed);
+            if thread.join().is_err() {
+                bail!("Failed to join monitor thread!");
+            }
+        }
 
         let ret: Result<()> = match code {
             Ok(code) => {

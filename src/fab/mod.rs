@@ -230,10 +230,10 @@ pub fn ldd(path: &str) -> Result<Set<String>> {
 pub fn get_libraries(path: &str) -> Result<Set<String>> {
     timer!("::get_libraries", {
         let libraries =
-            if let Ok(Some(libraries)) = get_cache::<Set<String>>(path, Object::Libraries) {
+            if let Ok(Some(libraries)) = get_cache::<Set<String>>(path, Object::Library) {
                 libraries
             } else {
-                write_cache(path, ldd(path)?, Object::Libraries)?
+                write_cache(path, ldd(path)?, Object::Library)?
             };
         Ok(libraries)
     })

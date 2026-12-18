@@ -26,17 +26,14 @@ use crate::shared::{
     store::{BackingStore, CACHE_STORE, OBJECTS, Object},
 };
 use dashmap::DashMap;
-use std::{any::Any, sync::LazyLock};
+use std::sync::LazyLock;
 
 /// A mapping of names to bytes
 type Table = Map<String, Vec<u8>>;
 
 #[inline]
 pub fn flush() {
-    let store = CACHE_STORE.borrow();
-    if let Some(cache) = store.as_any().downcast_ref::<Store>() {
-        let _ = cache.flush();
-    }
+    let _ = CACHE_STORE.borrow().flush();
 }
 
 /// The cache store.
@@ -116,16 +113,6 @@ impl Store {
     }
 }
 impl super::BackingStore for Store {
-    #[inline]
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    #[inline]
-    fn resident(&self) -> bool {
-        true
-    }
-
     #[inline]
     fn fetch(&self, name: &str, object: Object) -> Result<String, super::Error> {
         let bytes = String::from_utf8(self.bytes(name, object)?)?;
@@ -211,6 +198,9 @@ impl super::BackingStore for Store {
             },
         )
     }
+
+    #[inline]
+    fn flush(&self) -> Result<(), super::Error> {
+        Self::flush(self)
+    }
 }
-unsafe impl Sync for Store {}
-unsafe impl Send for Store {}

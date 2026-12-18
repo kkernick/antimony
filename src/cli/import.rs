@@ -1,17 +1,16 @@
 //! Import user-profiles
-#![allow(clippy::missing_errors_doc, dead_code)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
     feature::{self, Feature},
     privileged,
-    profile::{self, Profile},
+    profile::Profile,
     store::{self, Object},
-    syscalls,
 };
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use clap::ValueHint;
 use log::warn;
-use std::path::Path;
+use std::{fs, path::Path};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -19,58 +18,46 @@ pub struct Args {
     #[arg(value_hint = ValueHint::FilePath)]
     name: String,
 
-    /// Target the feature set rather than the profile set.
+    /// What kind of object to export. Defaults to Profile
     #[arg(short, long)]
-    feature: bool,
+    object: Option<Object>,
 
     /// Target the system set rather than the user set.
     #[arg(short, long)]
     pub system: bool,
-
-    /// Import data into the SECCOMP database. Overrides --feature and --system.
-    #[arg(long)]
-    pub seccomp: bool,
 }
 impl Args {
     pub fn run(self) -> anyhow::Result<()> {
-        if self.seccomp {
-            if privileged() {
-                return syscalls::merge_database(Path::new(&self.name));
-            }
-            return Err(anyhow::anyhow!(
-                "Modifying the SECCOMP database is a privileged operation"
-            ));
-        }
-
-        let (table, kind) = if self.feature {
-            (Object::Feature, "feature")
-        } else {
-            (Object::Profile, "profile")
-        };
-
         let import = |src: &Path| -> anyhow::Result<()> {
             let name = src.to_string_lossy();
-            let content = if self.feature {
-                toml::to_string(&store::load::<Feature, feature::Error>(&name, table)?)
-            } else {
-                toml::to_string(&store::load::<Profile, profile::Error>(&name, table)?)
+            let object = self.object.unwrap_or(Object::Profile);
+            let content = match object {
+                Object::Profile => {
+                    toml::to_string(&store::load::<Profile, feature::Error>(&name, object)?)?
+                        .into_bytes()
+                }
+                Object::Feature => {
+                    toml::to_string(&store::load::<Feature, feature::Error>(&name, object)?)?
+                        .into_bytes()
+                }
+                Object::Seccomp => bitcode::encode(bitcode::decode(fs::read(src)?.as_slice())?),
+                _ => bail!("Unsupported object type"),
             };
 
-            if let Ok(content) = content
-                && let Some(name) = src.file_name()
+            if let Some(name) = src.file_name()
                 && let Some(str) = name.to_str()
             {
                 if self.system {
                     if privileged() {
-                        store::SYSTEM_STORE.borrow().store(str, table, &content)?;
+                        store::SYSTEM_STORE.borrow().dump(str, object, &content)?;
                     } else {
                         return Err(anyhow::anyhow!("Not allowed to modify system store"));
                     }
                 } else {
-                    store::USER_STORE.borrow().store(str, table, &content)?;
+                    store::USER_STORE.borrow().dump(str, object, &content)?;
                 }
             } else {
-                warn!("Invalid {kind}: {}", src.display());
+                warn!("Invalid {object}: {}", src.display());
             }
             Ok(())
         };
