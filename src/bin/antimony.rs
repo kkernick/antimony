@@ -7,8 +7,6 @@ use antimony::{
 };
 use anyhow::Result;
 use clap::Parser;
-use rayon::ThreadPoolBuilder;
-use std::thread::available_parallelism;
 
 fn main() -> Result<()> {
     // Unfortunately, there is only a finite about of things that need
@@ -22,15 +20,6 @@ fn main() -> Result<()> {
     // to choke hot-loops with our thread-safe `as_real` macros. Performance
     // considerations require us to change how Antimony operates.
     user::set(user::Mode::Real)?;
-
-    // Somehow, using half the available parallel drastically improves performance.
-    // However, 3 causes a massive regression.
-    timer!(
-        "::thread_pool",
-        ThreadPoolBuilder::new()
-            .num_threads(available_parallelism()?.get() / 2)
-            .build_global()
-    )?;
 
     notify::init()?;
     notify::set_notifier(Box::new(shared::logger))?;

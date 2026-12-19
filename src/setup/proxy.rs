@@ -73,7 +73,7 @@ pub fn run(
     #[rustfmt::skip]
     let proxy = Spawner::which::<AntimonyWhich>("bwrap")?
     .name("proxy")
-    .error(StreamMode::Log(log::Level::Error))
+    .error(StreamMode::Log(log::Level::Warn))
     .mode(user::Mode::Real).args([
         "--new-session",
         "--ro-bind", path, "/usr/bin/xdg-dbus-proxy",

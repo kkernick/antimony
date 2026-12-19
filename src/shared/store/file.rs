@@ -4,12 +4,16 @@
 //! in `$AT_HOME/config`, and Caches are stored in `$AT_HOME/cache`.
 //! This Backend is best for fast disks.
 
-use crate::shared::{Map, Set, create_parent, store::Object};
+use crate::{
+    fab::{POOL, POOL_INIT},
+    shared::{Map, Set, create_parent, store::Object},
+};
 use rayon::prelude::*;
 use std::{
     fs::{self, File},
     io::Write,
     path::PathBuf,
+    sync::atomic::Ordering,
 };
 use user::as_effective;
 
@@ -74,9 +78,17 @@ impl super::BackingStore for Store {
         entries: Map<String, Vec<u8>>,
         object: super::Object,
     ) -> Result<(), super::Error> {
-        entries
-            .into_par_iter()
-            .try_for_each(|(name, content)| self.dump(&name, object, &content))
+        if POOL_INIT.load(Ordering::Relaxed) {
+            POOL.install(|| {
+                entries
+                    .into_par_iter()
+                    .try_for_each(|(name, content)| self.dump(&name, object, &content))
+            })
+        } else {
+            entries
+                .into_iter()
+                .try_for_each(|(name, content)| self.dump(&name, object, &content))
+        }
     }
 
     #[inline]

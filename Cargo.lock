@@ -640,7 +640,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "spawn"
 version = "1.0.0"
-source = "git+https://github.com/kkernick/spawn#5361813e5f986a5ea3ab5a610607e95827807ce6"
+source = "git+https://github.com/kkernick/spawn#49acd25f90095d43a0894d16a9baa0e7e3ef47fa"
 dependencies = [
  "bitcode",
  "caps",

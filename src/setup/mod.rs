@@ -9,7 +9,7 @@ mod proxy;
 mod syscalls;
 
 use crate::{
-    fab::lib::ROOTS,
+    fab::{POOL, lib::ROOTS},
     shared::{
         Set, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
@@ -130,7 +130,8 @@ pub fn setup<'a>(
                 Ok(())
             })?;
 
-            let mut crawled = recursive_crawl(&sys_dir.to_string_lossy(), Some(2))?;
+            let mut crawled =
+                POOL.install(|| recursive_crawl(&sys_dir.to_string_lossy(), Some(2)))?;
             if let Some(files) = crawled.remove(&DirType::File) {
                 as_effective!(
                     files

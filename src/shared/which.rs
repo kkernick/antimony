@@ -4,7 +4,6 @@
 //! to resolve frequently called items (Such as ldd)
 
 use dashmap::DashMap;
-use rayon::prelude::*;
 use spawn::WhichError;
 use std::{
     borrow::Cow,
@@ -49,8 +48,8 @@ pub fn which(path: &str) -> Result<&'static str, WhichError> {
         {
             path.to_owned()
         } else {
-            PATH.par_iter()
-                .find_map_any(|root: &PathBuf| {
+            PATH.iter()
+                .find_map(|root: &PathBuf| {
                     let candidate = root.join(path);
                     if candidate.exists() {
                         Some(candidate.to_string_lossy().into_owned())

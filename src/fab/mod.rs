@@ -33,7 +33,11 @@ use std::{
     hash::BuildHasher,
     io::{self, Read},
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
 };
 use temp::Temp;
 
@@ -57,6 +61,32 @@ static L1_CACHE: CacheStatic<Object, ThreadMap<String, Vec<u8>>> = LazyLock::new
 /// The L1 Cache for get/write cache.
 static L1: LazyLock<cache::Cache<Object, ThreadMap<String, Vec<u8>>>> =
     LazyLock::new(|| cache::Cache::new(&L1_CACHE));
+
+/// Antimony's parallel pool, used by the fabricators.
+///
+/// Somehow, using half the available parallel drastically improves performance.
+/// However, 3 causes a massive regression.
+pub static POOL: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+    POOL_INIT.store(true, Ordering::Relaxed);
+    timer!(
+        "::thread_pool",
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(
+                thread::available_parallelism()
+                    .map_or(1, |n| usize::from(n) / 2)
+                    .max(1),
+            )
+            .build()
+            .expect("Failed to build thread pool")
+    )
+});
+
+/// Whether we initialized the thread pool.
+///
+/// On the hot path, we don't use multi-threading since it takes a lot of time
+/// to init (Proportional to total time). This flag lets us check whether that
+/// work was already done, thus making the parallel speedup free.
+pub static POOL_INIT: AtomicBool = AtomicBool::new(false);
 
 /// Discover application folders across the filesystem.
 #[must_use]
@@ -229,12 +259,12 @@ pub fn ldd(path: &str) -> Result<Set<String>> {
 /// ```
 pub fn get_libraries(path: &str) -> Result<Set<String>> {
     timer!("::get_libraries", {
-        let libraries =
-            if let Ok(Some(libraries)) = get_cache::<Set<String>>(path, Object::Library) {
-                libraries
-            } else {
-                write_cache(path, ldd(path)?, Object::Library)?
-            };
+        let libraries = if let Ok(Some(libraries)) = get_cache::<Set<String>>(path, Object::Library)
+        {
+            libraries
+        } else {
+            write_cache(path, ldd(path)?, Object::Library)?
+        };
         Ok(libraries)
     })
 }

@@ -38,11 +38,14 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
 
     // These can't be readily done in parallel, since
     // the heaviest ones (bin and lib) rely on each other.
-    timer!("::fab::files", fab::files::fabricate(&mut info))?;
-    timer!("::fab::bin", fab::bin::fabricate(&mut info))?;
-    timer!("::fab::lib", fab::lib::fabricate(&mut info))?;
-    timer!("::fab::ns", fab::ns::fabricate(&mut info))?;
-    timer!("::fab::dev", fab::dev::fabricate(&mut info))?;
+    fab::POOL.install(|| -> Result<()> {
+        timer!("::fab::files", fab::files::fabricate(&mut info))?;
+        timer!("::fab::bin", fab::bin::fabricate(&mut info))?;
+        timer!("::fab::lib", fab::lib::fabricate(&mut info))?;
+        timer!("::fab::ns", fab::ns::fabricate(&mut info))?;
+        timer!("::fab::dev", fab::dev::fabricate(&mut info)?);
+        Ok(())
+    })?;
 
     as_effective!(args.handle.cache_write(&cmd_cache))?;
 
