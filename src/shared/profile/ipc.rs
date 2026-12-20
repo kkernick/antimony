@@ -93,6 +93,11 @@ pub struct Ipc {
 
     /// Landlock mediated ports.
     pub network: Option<Network>,
+
+    /// Provide a security-context-mediated wayland socket.
+    /// This does *not* provide wayland libraries, use the
+    /// wayland feature instead.
+    pub wayland: Option<bool>,
 }
 impl Ipc {
     /// Merge two IPC sets together.
@@ -112,6 +117,9 @@ impl Ipc {
         }
         if self.harden.is_none() {
             self.harden = ipc.harden;
+        }
+        if self.wayland.is_none() {
+            self.wayland = ipc.wayland;
         }
 
         extend_option(&mut self.portals, ipc.portals);
@@ -194,6 +202,9 @@ impl Ipc {
         }
         if args.harden_ipc {
             ipc.get_or_insert_default().harden = Some(true);
+        }
+        if args.wayland {
+            ipc.get_or_insert_default().wayland = Some(true);
         }
 
         ipc

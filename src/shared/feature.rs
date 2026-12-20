@@ -368,6 +368,12 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             Some(true) => Some(true),
         };
 
+        let wayland = ipc.wayland.take();
+        p_ipc.wayland = match p_ipc.wayland {
+            Some(false) | None => wayland,
+            Some(true) => Some(true),
+        };
+
         // Conversely, if a feature or profile has explicitly set
         // disable to false for compatibility, you cannot enable it.
         let disable = ipc.disable.take();

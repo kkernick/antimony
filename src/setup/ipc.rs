@@ -21,15 +21,22 @@ use crate::{
 use anyhow::Result;
 use inotify::WatchMask;
 use landlock::ruleset::{Filesystem, Network, Scope};
+use log::{info, warn};
+use nix::{fcntl::OFlag, unistd::pipe2};
 use spawn::{Spawner, StreamMode};
 use std::{
+    env,
+    ffi::CString,
     fs::{self, File},
     io::Write,
-    os::fd::AsRawFd,
+    os::{fd::AsRawFd, unix::net::UnixListener},
     path::Path,
+    str::FromStr,
 };
 use temp::Temp;
 use user::as_effective;
+use wayrs_client::Connection;
+use wayrs_protocols::security_context_v1::WpSecurityContextManagerV1;
 
 /// Get the Spawner used to run Proxy.
 #[allow(clippy::ref_option, clippy::too_many_lines)]
@@ -290,6 +297,54 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let runtime = RUNTIME_STR.as_str();
     let mut permissions: Set<_> = RW.into_iter().collect();
     permissions.insert(Filesystem::Unix);
+
+    if ipc.wayland.unwrap_or(false) {
+        let (path, display) = {
+            let res = || -> Result<_> {
+                let (r, w) = pipe2(OFlag::O_CLOEXEC)?;
+                let path = args.instance.full().join("wayland");
+                let fd = UnixListener::bind(&path)?.into();
+                let mut conn: wayrs_client::Connection<()> = Connection::connect()?;
+                conn.blocking_roundtrip()?;
+
+                let manager = conn.bind_singleton::<WpSecurityContextManagerV1>(1)?;
+                let context = manager.create_listener(&mut conn, fd, r);
+
+                context.set_sandbox_engine(&mut conn, CString::from_str("antimony")?);
+                context.set_app_id(&mut conn, CString::from_str(&args.id)?);
+                context.set_instance_id(&mut conn, CString::from_str(args.instance.name())?);
+                context.commit(&mut conn);
+                context.destroy(&mut conn);
+                manager.destroy(&mut conn);
+
+                conn.blocking_roundtrip()?;
+
+                // Attach the FD to the sandbox by passing it across the fork (This reverts the CLOEXEC).
+                args.handle.fd_arg_i("--sync-fd", w);
+
+                info!("Using security-context wayland socket");
+                Ok((path, "wayland-0".into()))
+            };
+
+            res().unwrap_or_else(|e| {
+                warn!(
+                    "Could not create secure wayland socket: {e}. Passing WAYLAND_DISPLAY instead"
+                );
+                let display = env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+                (RUNTIME_DIR.join(&display), display)
+            })
+        };
+
+        #[rustfmt::skip]
+        args.handle.args_i([
+            "--ro-bind-try", &path.to_string_lossy(), &format!("{runtime}/{display}"),
+            "--setenv", "WAYLAND_DISPLAY", &display,
+        ]);
+
+        if let Some(policy) = &mut args.policy {
+            update_policy(runtime, policy, permissions.clone());
+        }
+    }
 
     // Add the system bus.
     if ipc.system_bus.unwrap_or(false) {

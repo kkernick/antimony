@@ -44,10 +44,7 @@ pub static CACHE_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
             "Cache dir ({}) not-writable. Pivoting to user cache",
             cache_dir.display()
         );
-        cache_dir = PathBuf::from(
-            env::var("XDG_CACHE_HOME").unwrap_or_else(|_| format!("{}/.cache", HOME.as_str())),
-        );
-        cache_dir = cache_dir.join("antimony");
+        cache_dir = CACHE_HOME.join("antimony");
         as_effective!({ create_path(cache_dir.as_path()).unwrap() });
     }
     cache_dir
@@ -77,7 +74,7 @@ pub static RUNTIME_STR: LazyLock<String> = LazyLock::new(|| {
     if Path::new(&runtime).exists() {
         runtime
     } else {
-        format!("/tmp/run/{}", user::USER.real)
+        CACHE_HOME.join("run").to_string_lossy().into_owned()
     }
 });
 
@@ -105,6 +102,11 @@ pub static DATA_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
 /// The user's config directory.
 pub static CONFIG_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
     env::var("XDG_CONFIG_HOME").map_or_else(|_| HOME_PATH.join(".config"), PathBuf::from)
+});
+
+/// The user's cache directory..
+pub static CACHE_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
+    env::var("XDG_CACHE_HOME").map_or_else(|_| HOME_PATH.join(".cache"), PathBuf::from)
 });
 
 /// The text editor to use when editing files.

@@ -157,6 +157,10 @@ pub struct Args {
     #[arg(long)]
     pub user_bus: bool,
 
+    /// Provide a security-context-mediated wayland socket.
+    #[arg(long)]
+    pub wayland: bool,
+
     /// Harden the proxy sandbox.
     #[arg(long, env = "AT_HARDEN_IPC")]
     pub harden_ipc: bool,

@@ -5,7 +5,7 @@ mod fab;
 mod files;
 mod home;
 mod post;
-mod proxy;
+mod ipc;
 mod syscalls;
 
 use crate::{
@@ -305,7 +305,7 @@ pub fn setup<'a>(
         monitor: None,
     };
 
-    timer!("::proxy", proxy::setup(&mut a))?;
+    timer!("::proxy", ipc::setup(&mut a))?;
     let home = timer!("::home", home::setup(&mut a))?;
     timer!("::env", env::setup(&mut a))?;
     timer!("::fab", fab::setup(&mut a))?;
