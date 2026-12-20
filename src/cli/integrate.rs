@@ -107,7 +107,6 @@ impl Args {
             integrate(
                 &mut Profile::new(&self.profile, None, None, false)?.0,
                 &self,
-                false,
             )
         }
     }
@@ -193,32 +192,22 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
 }
 
 /// Fix the exec line to point to Antimony.
-fn fix_exec(
-    name: &str,
-    local: &str,
-    line: &mut String,
-    config: Option<&str>,
-    cmd: &Args,
-    package: bool,
-) {
+fn fix_exec(name: &str, local: &str, line: &mut String, config: Option<&str>, cmd: &Args) {
     let args = line
         .find(' ')
         .map_or(" ", |index| &line[index.checked_add(1).unwrap_or(index)..]);
 
     match config {
         Some(config) => {
-            *line = if package {
-                String::from(format!("{name}={local} --config {config} {args}").trim())
-            } else {
-                String::from(
-                    format!(
-                        "{name}=antimony run {} --config {config} {args}",
-                        cmd.profile
-                    )
-                    .trim(),
+            *line = String::from(
+                format!(
+                    "{name}=antimony run {} --config {config} {args}",
+                    cmd.profile
                 )
-            };
+                .trim(),
+            );
         }
+
         None => {
             *line = String::from(format!("{name}={local} {args}").trim());
         }
@@ -233,7 +222,6 @@ fn manage_configurations(
     profile: &mut Profile,
     name: &str,
     local: &str,
-    package: bool,
 ) -> Result<()> {
     if let Some(configuration) = &mut profile.configuration {
         let mut first = false;
@@ -265,28 +253,20 @@ fn manage_configurations(
                         contents.push("\n".into());
                         first = true;
                     }
-                    if package {
-                        contents.push(format!(
-                            "[Desktop Action {config}]\n\
-                            Name=Antimony {} Configuration \n\
-                            Exec={local} --config {config} %U \n",
-                            config.to_title_case(),
-                        ));
-                    } else {
-                        contents.push(format!(
-                            "[Desktop Action {config}]\n\
+
+                    contents.push(format!(
+                        "[Desktop Action {config}]\n\
                         Name=Antimony {} Configuration \n\
                         Exec=antimony run {} --config {config} -- %U \n",
-                            config.to_title_case(),
-                            cmd.profile
-                        ));
-                    }
+                        config.to_title_case(),
+                        cmd.profile
+                    ));
                 }
 
                 ConfigMode::File => {
                     if info.id.is_some() {
                         info.merge(profile.clone())?;
-                        integrate(&mut info, cmd, package)?;
+                        integrate(&mut info, cmd)?;
                     } else {
                         let config_desktop = DATA_HOME
                             .join("applications")
@@ -296,17 +276,10 @@ fn manage_configurations(
                         for line in &mut contents {
                             // Point to the symlink
                             if line.starts_with("Exec=") {
-                                fix_exec("Exec", local, line, Some(config.as_str()), cmd, package);
+                                fix_exec("Exec", local, line, Some(config.as_str()), cmd);
                             }
                             if line.starts_with("TryExec=") {
-                                fix_exec(
-                                    "TryExec",
-                                    local,
-                                    line,
-                                    Some(config.as_str()),
-                                    cmd,
-                                    package,
-                                );
+                                fix_exec("TryExec", local, line, Some(config.as_str()), cmd);
                             }
                             if line.starts_with("Name=") {
                                 let _ = write!(line, " ({})", config.to_title_case());
@@ -353,11 +326,8 @@ pub fn format_desktop(
     desktop_file: &Path,
     local: &str,
     out_path: &Path,
-    package: bool,
 ) -> Result<()> {
-    let name = if package {
-        name.to_owned()
-    } else if profile.id(name) != profile.desktop(name) && cmd.shadow {
+    let name = if profile.id(name) != profile.desktop(name) && cmd.shadow {
         // Create a shadow copy to turn on NoDisplay
         let local_desktop = make_shadow(desktop_file)?;
 
@@ -398,7 +368,7 @@ pub fn format_desktop(
     for line in &mut contents {
         // Point to the symlink
         if line.starts_with("Exec=") {
-            fix_exec("Exec", local, line, None, cmd, package);
+            fix_exec("Exec", local, line, None, cmd);
             if !desktop_actions {
                 line.push_str("\nActions=");
                 append_actions(line);
@@ -422,18 +392,16 @@ pub fn format_desktop(
         }
     }
 
-    if !package {
-        contents.push(format!(
-            "\n[Desktop Action native]\n\
+    contents.push(format!(
+        "\n[Desktop Action native]\n\
             Name=Run {} Natively\n\
             Exec={}",
-            cmd.profile.to_title_case(),
-            profile.app_path(&cmd.profile)
-        ));
-    }
+        cmd.profile.to_title_case(),
+        profile.app_path(&cmd.profile)
+    ));
 
     // Add configurations.
-    manage_configurations(&mut contents, cmd, profile, &name, local, package)?;
+    manage_configurations(&mut contents, cmd, profile, &name, local)?;
 
     create_parent(antimony_desktop.as_path())?;
 
@@ -451,7 +419,7 @@ pub fn format_desktop(
 /// ## Errors
 /// If antimony is improperly set up, or if it has inadequate permission to create the files.
 #[allow(clippy::too_many_lines)]
-pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()> {
+pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
     let _real_lock = UserScope::new(Mode::Real);
 
     // Collect environment.
@@ -502,7 +470,6 @@ pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()>
             &desktop_file,
             &local,
             &DATA_HOME.join("applications"),
-            package,
         )?;
     } else if cmd.create_desktop {
         let mut contents: Vec<String> = vec![
@@ -516,7 +483,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()>
         .collect();
 
         let mut actions = "Actions=native;".to_owned();
-        if cmd.config_mode == Some(ConfigMode::Action)
+        if matches!(cmd.config_mode, Some(ConfigMode::Action) | None)
             && let Some(configuration) = &profile.configuration
         {
             for config in configuration.keys() {
@@ -532,7 +499,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()>
         ]);
         create_parent(out.as_path())?;
 
-        manage_configurations(&mut contents, cmd, profile, name, &local, package)?;
+        manage_configurations(&mut contents, cmd, profile, name, &local)?;
         fs::write(&out, contents.join("\n"))?;
     }
 
@@ -639,7 +606,6 @@ pub fn integrate(profile: &mut Profile, cmd: &Args, package: bool) -> Result<()>
             &service_file,
             &local,
             &CONFIG_HOME.join("autostart"),
-            package,
         )?;
     } else if cmd.autostart {
         let autostart_path = CONFIG_HOME
