@@ -33,7 +33,6 @@ Releases provides packages for both distribution types, which can be installed w
 Antimony relies on the following runtime-dependencies:
 * `bubblewrap`
 * `xdg-dbus-proxy`
-* `sqlite3`
 * `libseccomp`
 * `libdbus`
 
@@ -46,8 +45,6 @@ To compile Antimony, you will need:
 * Rust and Cargo, supporting the 2024 Edition.
 * `gcc`
 * `libseccomp` (`libseccomp-dev` for Debian)
-* `sqlite` (`libsqlite3-dev` for Debian) 
-* `pkgconf` (`pkg-config` for Debian)
 * `libdbus` (`libdbus-1-dev` for Debian)
 
 To build, simply execute `cargo build --release` to generate the required binaries in `target/release`. If you want shell completions, execute `cargo build --release --workspace`, then run the `target/release/antimony_generator`. The completions files will be available in the `completions` folder.

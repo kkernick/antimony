@@ -42,7 +42,7 @@ The Monitor collects two important pieces of information:
 
 By associating a profile with binaries, rather than monolithic syscall policies, policies can be built by coalescing the syscalls for each binary. Binaries used by all the profiles, such as `bwrap`, can be shared, and different operating modes, such as running the profile under `strace` via `antimony trace`, or dropping into a debug shell, do not require an entirely separate policy, instead only adding an additional binary to the policy (Such as `strace` or `sh`).
 
-This information is stored within a SQLite Database stored in `AT_HOME/seccomp`. You can query the information using `antimony info seccomp`, and perform changes via `antimony seccomp`.
+This information is stored within a collection of policy documents stored in `AT_HOME/config/USER/seccomp`. You can query the information using `antimony info seccomp`, and perform changes via `antimony seccomp`.
 
 > [!warning]
 > In *Permissive* mode, any syscalls logged in prior launches will be permitted with the *Allow* action, rather than *Notify*. However, when generating a policy for a new application, ***all*** syscalls will be notified. This can cause noticeable performance loss, but it is only a one-time penalty. You can log an entire system will negligible slowdown as the vast majority of syscalls are logged in the first invocation.

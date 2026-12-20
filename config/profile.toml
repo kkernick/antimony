@@ -213,6 +213,11 @@
 # exposed in the sandbox itself, and not one from the host.
 # disable = false
 #
+# Provide a best-effort security-context-mediated wayland socket to the sandbox, falling back to the system socket
+# if the protocol is unsupported. This does not include wayland-specific libraries/resources. You should use the
+# wayland feature instead.
+# wayland = false
+#
 # If you need unrestricted access to the user bus, this mounts it directly into the sandbox. However, unless
 # your application explicitly requires this permission (Such as DBus Monitors like Bustle), you should use
 # the more fine-grained controls below. Setting this option disregards those aforementioned settings, as the

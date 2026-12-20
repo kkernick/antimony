@@ -123,3 +123,23 @@ The two different locations for the ruleset is intended to serve two different u
 Even in this mode, you can always save domains to the profile to make them more portable, though the distinction between two locations encourages that rules generally applicable to the application should be saved in the profile (Like the application's update server), whereas rules specific for your usage should be saved in the database (Like your home page on your web browser).
 
 It should also be noted that `Notifying` only works on systems with a graphical environment.
+
+## Wayland/X.org
+
+For graphical applications, there are two primary windowing systems:
+* Wayland: Most modern applications use this method, and it is the preferred system. Wayland clients are isolated from each other, ensuring that a sandboxed application cannot feasibly use the Wayland socket as a means to gain unapproved privilige or sandbox escape.
+* X.Org: Supported by practically *everything*, including Wayland-only environments via XWayland. However, X.Org does not offer client-isolation. Clients can readily access other clients, which can pose a considerable risk for sandbox security.
+
+You should *almost always* use Wayland. X.Org poses a considerable sandbox risk and should not be used lightly. The `xorg` feature, therefore, should be used sparingly.
+
+For Wayland, Antimony can further enchance sandbox isolation with the `security-context-v1` protocol. For supported Wayland Compositors (e.g KDE), this provides additional security controls (Dependent on the compositor). For compositors that don't implement the protocol (e.g GNOME), the direct wayland socket is provide instead. This functionality is automatically enabled should the environment support it, and adding the `wayland` feature is all that is required.
+
+>[!note] 
+> The existence of the `security-context` protocol does not mean Wayland is necessarily insecure for sandboxing. Some Compositors opt-out of implementation *specifically because* Wayland is already secure, and does not need sandbox-awareness. `security-context` was specifically designed for Compositors that expose some functionality that could be sandbox-sensitive.
+
+>[!warning]
+>The `ipc.wayland` flag *only* adds the socket and environment variable needed for applications to find it. It does not provide wayland libraries or other environment variables that a program may need. Use the `wayland` feature to toggle this flag and add the necessary resources.
+
+
+
+
