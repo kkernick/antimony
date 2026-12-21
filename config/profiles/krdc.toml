@@ -1,5 +1,5 @@
 id = "org.kde.krdc"
-features = ["freerdp", "network", "kf6"]
+features = ["dns", "kf6", "freerdp", "network"]
 
 [home]
 policy = "Enabled"
@@ -7,5 +7,9 @@ policy = "Enabled"
 [ipc]
 portals = ["FileChooser"]
 
+[ipc.network]
+connect = [3389]
+
 [libraries]
 files = ["libkrdc*"]
+directories = ["qt6/plugins/krdc"]

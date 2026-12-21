@@ -203,4 +203,14 @@ impl super::BackingStore for Store {
     fn flush(&self) -> Result<(), super::Error> {
         Self::flush(self)
     }
+
+    fn purge(&self, object: Object) -> Result<(), super::Error> {
+        MEM_STORE.get(&self.name).map_or_else(
+            || Err(super::Error::Mem("No such value")),
+            |db| {
+                db.remove(&object);
+                Ok(())
+            },
+        )
+    }
 }

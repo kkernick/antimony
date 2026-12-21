@@ -1,4 +1,7 @@
-features = ["network"]
+features = ["https", "dns"]
 
 [home]
 policy = "Enabled"
+
+[ipc.network]
+bind = [7070]

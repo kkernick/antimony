@@ -8,6 +8,7 @@ namespaces = ["User"]
 policy = "Enabled"
 
 [ipc]
+no_flatpak = true
 user_bus = true
 
 [files.platform]

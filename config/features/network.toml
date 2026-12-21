@@ -3,4 +3,4 @@ description = "Give applications network connectivity."
 namespaces = ["Net"]
 
 [files.platform]
-ro = ["/usr/share/ssl", "/etc/ssl", "/etc/ca-certificates", "/usr/share/pki", "/etc/hosts", "/etc/host.conf", "/etc/nsswitch.conf", "/etc/pki", "/usr/share/ca-certificates", "/etc/gai.conf", "/etc/resolv.conf"]
+ro = ["/etc/ssl", "/usr/share/pki", "/etc/ca-certificates", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/nsswitch.conf", "/etc/pki", "/usr/share/ca-certificates", "/etc/gai.conf", "/usr/share/ssl"]

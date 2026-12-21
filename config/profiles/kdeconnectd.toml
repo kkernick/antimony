@@ -1,5 +1,5 @@
 id = "org.kde.kdeconnect.daemon"
-features = ["network", "kf6"]
+features = ["lan", "kf6"]
 
 [home]
 policy = "Enabled"

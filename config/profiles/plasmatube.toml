@@ -1,5 +1,5 @@
 id = "org.kde.plasmatube"
-features = ["https", "sdl", "kf6"]
+features = ["dns", "sdl", "https", "kf6"]
 
 [home]
 policy = "Enabled"

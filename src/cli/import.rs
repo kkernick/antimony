@@ -6,6 +6,7 @@ use crate::shared::{
     privileged,
     profile::Profile,
     store::{self, Object},
+    syscalls::SeccompPolicy,
 };
 use anyhow::{anyhow, bail};
 use clap::ValueHint;
@@ -40,7 +41,9 @@ impl Args {
                     toml::to_string(&store::load::<Feature, feature::Error>(&name, object)?)?
                         .into_bytes()
                 }
-                Object::Seccomp => bitcode::encode(bitcode::decode(fs::read(src)?.as_slice())?),
+                Object::Seccomp => bitcode::encode(&bitcode::decode::<SeccompPolicy>(
+                    fs::read(src)?.as_slice(),
+                )?),
                 _ => bail!("Unsupported object type"),
             };
 
@@ -65,7 +68,9 @@ impl Args {
         let profile = Path::new(&self.name);
         if profile.is_dir() {
             for profile in profile.read_dir()?.filter_map(Result::ok) {
-                import(&profile.path())?;
+                if let Err(e) = import(&profile.path()) {
+                    warn!("Failed to import {}: {e}", profile.path().display());
+                }
             }
             Ok(())
         } else if profile.is_file() {

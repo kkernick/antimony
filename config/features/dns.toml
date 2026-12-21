@@ -1,0 +1,6 @@
+name = "dns"
+description = "Give applications access to DNS"
+requires = ["network"]
+
+[ipc.network]
+connect = [53]

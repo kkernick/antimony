@@ -1,4 +1,4 @@
-features = ["electron", "xdg-open", "https", "shell"]
+features = ["electron", "dns", "xdg-open", "https", "shell"]
 
 [home]
 policy = "Enabled"

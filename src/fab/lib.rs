@@ -72,7 +72,7 @@ pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
 #[allow(clippy::arithmetic_side_effects)]
 fn parse_cache(filepath: &str) -> Result<Set<String>> {
     let roots = if let Ok(bytes) = CACHE_STORE.borrow().bytes("ld.so", Object::Library) {
-        bitcode::deserialize(bytes.as_slice())?
+        bitcode::decode(bytes.as_slice())?
     } else {
         let mut file = File::open(filepath)?;
         let mut data = Vec::default();
@@ -129,11 +129,9 @@ fn parse_cache(filepath: &str) -> Result<Set<String>> {
                 roots.insert(canon.to_string_lossy().into_owned());
             }
         }
-        CACHE_STORE.borrow().dump(
-            "ld.so",
-            Object::Library,
-            bitcode::serialize(&roots)?.as_slice(),
-        )?;
+        CACHE_STORE
+            .borrow()
+            .dump("ld.so", Object::Library, bitcode::encode(&roots).as_slice())?;
         roots
     };
     Ok(roots)

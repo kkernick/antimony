@@ -1,10 +1,10 @@
-features = ["network"]
+features = ["https", "dns"]
 
 [home]
 policy = "Enabled"
 
 [libraries]
-files = ["libstdc++*", "libsecret*"]
+files = ["libsecret*", "libstdc++*"]
 
 [configuration.run]
 arguments = ["start", "--no-daemon"]

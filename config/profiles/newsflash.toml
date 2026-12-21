@@ -1,5 +1,5 @@
 path = "io.gitlab.news_flash.NewsFlash"
-features = ["libadwaita", "webkit", "mpris", "https", "xdg-open", "libclapper"]
+features = ["libadwaita", "webkit", "mpris", "https", "dns", "xdg-open", "libclapper"]
 
 [home]
 policy = "Enabled"

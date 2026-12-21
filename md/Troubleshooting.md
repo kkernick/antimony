@@ -98,9 +98,31 @@ Particularly:
 
 Your application probably ships a different desktop file than Antimony expects. Find the `.desktop` file corresponding to the application within `/usr/share/applications` and ensure `id` is set to that value in the Profile. 
 
-### Applications Cannot Connect via HTTP/$PORT 
+### Applications Cannot Connect via HTTP/$PORT
 
-This is by design. If your kernel supports Landlock, the majority of web-enabled profiles use the `https` feature, which only permits connecting over `443`. You can either:
+Your likely running into one of two security boundaries:
+* The SECCOMP network monitor only permits connections to certain hostnames
+* The Landlock policy only permits connecting to certain remote ports.
 
-1. Switch `https` for `network`.
-2. Add the port to `ipc.ports.connect`.
+Some features will ask for such restrictions, and given the whitelisting approaching, this will deny everything except that explicitly defined. To determine the underlying cause, try these two commands:
+* `antimony run $PROFILE --network=disabled`
+* `antimony run $PROFILE --landlock=false`
+
+These will pin-point the security system that is causing your problem. From there, you can add the necessary definitions to your profile by following the [IPC](./IPC.md) documentation. However, for a quick rundown:
+* The `network` feature permits *all* traffic across *all* ports.
+* The `lan` feature only permits local hostnames (i.e `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8`)
+* The `localhost` feature only permits intra-machine networking (i.e `127.0.0.1` and `::1`)
+* The `https` feature only permits connections to `443`
+* The `dns` feature only permits connections to `53`
+
+If you see any of these features in your profile, your options are (In decreasing order of security):
+1. Amend the profile with the needed definitions for your profile to function with networking restrictions.
+2. Promoting the more-restrictive feature to a less-restrictive one (e.g replacing `lan` with `network`)
+3. Disabling the network security for the given profile (e.g `landlock = false`)
+4. Disabling network security across all profiles via the [Default](./Defaults.md)
+
+>[!note]
+>A network restriction may be coming from a feature needed by the profile. Check `antimony info -o profile $PROFILE` and `antimony info -o feature $FEATURE`.
+
+
+

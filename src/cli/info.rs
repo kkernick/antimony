@@ -1,10 +1,15 @@
 //! Edit profiles/features, Create New Ones, and Modify the Default.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::{
-    landlock::{RO, RW, RX, WX},
-    store::{Object, SYSTEM_STORE, USER_STORE},
-    syscalls,
+use crate::{
+    fab::bin::ParseReturn,
+    shared::{
+        Set,
+        find::DirMap,
+        landlock::{RO, RW, RX, WX},
+        store::{CACHE_STORE, Object, SYSTEM_STORE, USER_STORE},
+        syscalls,
+    },
 };
 use anyhow::Result;
 use clap::ValueHint;
@@ -22,7 +27,7 @@ pub struct Args {
 
     /// Target the feature set rather than the profile set.
     #[arg(short, long)]
-    pub feature: bool,
+    pub object: Option<Object>,
 
     /// Display the difference between system and user profiles.
     #[arg(short, long)]
@@ -32,10 +37,6 @@ pub struct Args {
     #[arg(short, long)]
     pub system: bool,
 
-    /// Display SECCOMP data. Overrides all other options
-    #[arg(long)]
-    pub seccomp: bool,
-
     /// Display Landlock compatibility. Overrides all other options
     #[arg(long)]
     pub landlock: bool,
@@ -44,6 +45,8 @@ pub struct Args {
 impl Args {
     #[allow(clippy::too_many_lines)]
     pub fn run(self) -> Result<()> {
+        let object = self.object.unwrap_or(Object::Profile);
+
         if self.landlock {
             let msg = |supported: bool, name: &str, at: &str, dt: &str| {
                 if supported {
@@ -115,7 +118,7 @@ impl Args {
                 "Landlock can enforce thread synchronization.",
                 "Landlock cannot enforce thread synchronization. This is unlikely to be a security issue, as the policy is enforced before the application is launched.",
             );
-        } else if self.seccomp {
+        } else if matches!(object, Object::Seccomp) {
             if let Some(name) = self.name {
                 let policy = syscalls::SeccompPolicy::load(&name);
 
@@ -180,15 +183,10 @@ impl Args {
                 }
             }
         } else {
-            let (table, kind) = if self.feature {
-                (Object::Feature, "feature")
-            } else {
-                (Object::Profile, "profile")
-            };
-
             let info_dump = |name: &str| -> Option<String> {
-                let user = USER_STORE.borrow().fetch(name, table);
-                let system = SYSTEM_STORE.borrow().fetch(name, table);
+                let user = USER_STORE.borrow().bytes(name, object);
+                let system = SYSTEM_STORE.borrow().bytes(name, object);
+                let cache = CACHE_STORE.borrow().bytes(name, object);
 
                 if let Ok(user) = user
                     && !self.system
@@ -201,7 +199,10 @@ impl Args {
                             Some(
                                 TextDiff::configure()
                                     .algorithm(Algorithm::Patience)
-                                    .diff_lines(&system, &user)
+                                    .diff_lines(
+                                        String::from_utf8_lossy(&system),
+                                        String::from_utf8_lossy(&user),
+                                    )
                                     .unified_diff()
                                     .to_string(),
                             )
@@ -209,14 +210,43 @@ impl Args {
                             None
                         }
                     } else if system.is_err() {
-                        Some(format!("USER\n{user}"))
+                        Some(format!("USER\n{}", String::from_utf8_lossy(&user)))
                     } else {
-                        Some(user)
+                        Some(String::from_utf8_lossy_owned(user))
                     }
                 } else if let Ok(system) = system {
-                    if self.diff { None } else { Some(system) }
+                    if self.diff {
+                        None
+                    } else {
+                        Some(String::from_utf8_lossy_owned(system))
+                    }
+                } else if let Ok(cache) = cache
+                    && matches!(
+                        object,
+                        Object::Binary | Object::Directory | Object::Search | Object::Library
+                    )
+                {
+                    match object {
+                        Object::Directory | Object::Library
+                            if let Ok(d) = bitcode::decode::<Set<String>>(cache.as_slice()) =>
+                        {
+                            Some(format!("{d:?}"))
+                        }
+                        Object::Binary
+                            if let Ok(d) = bitcode::decode::<ParseReturn>(cache.as_slice()) =>
+                        {
+                            Some(format!("{d:?}"))
+                        }
+
+                        Object::Search
+                            if let Ok(d) = bitcode::decode::<DirMap>(cache.as_slice()) =>
+                        {
+                            Some(format!("{d:?}"))
+                        }
+                        _ => Some(format!("Invalid object: {name}")),
+                    }
                 } else {
-                    Some(format!("No such {kind}: name"))
+                    Some(format!("No such {}: name", object.name()))
                 }
             };
 
@@ -245,18 +275,24 @@ impl Args {
                 && let Some(info) = info_dump(&name)
             {
                 print(&name, info);
-            } else if let Ok(user) = USER_STORE.borrow().get(table) {
+            } else if let Ok(user) = USER_STORE.borrow().get(object) {
                 SYSTEM_STORE
                     .borrow()
-                    .get(table)?
+                    .get(object)?
                     .union(&user)
                     .for_each(|name| {
                         if let Some(info) = info_dump(name) {
                             print(name, info);
                         }
                     });
+            } else if let Ok(system) = SYSTEM_STORE.borrow().get(object) {
+                for name in &system {
+                    if let Some(info) = info_dump(name) {
+                        print(name, info);
+                    }
+                }
             } else {
-                SYSTEM_STORE.borrow().get(table)?.iter().for_each(|name| {
+                CACHE_STORE.borrow().get(object)?.iter().for_each(|name| {
                     if let Some(info) = info_dump(name) {
                         print(name, info);
                     }

@@ -1,5 +1,5 @@
 id = "signal"
-features = ["pipewire", "locale", "electron", "https", "tray"]
+features = ["pipewire", "locale", "electron", "dns", "https", "tray"]
 
 [home]
 policy = "Enabled"

@@ -3,6 +3,3 @@ seccomp = "Disabled"
 
 [home]
 policy = "Enabled"
-
-[files.platform]
-ro = ["/usr/share"]

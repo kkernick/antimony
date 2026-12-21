@@ -130,7 +130,7 @@ impl Object {
             Self::Library => "libraries",
             Self::Binary => "binaries",
             Self::Search => "search",
-            Self::Seccomp => "seccomp",
+            Self::Seccomp => "policy",
         }
     }
 
@@ -180,6 +180,9 @@ pub trait BackingStore {
 
     /// Remove an object from the data-store
     fn remove(&self, name: &str, object: Object) -> Result<(), Error>;
+
+    /// Remove an an entire class of objects from the store
+    fn purge(&self, object: Object) -> Result<(), Error>;
 }
 
 /// Load an object from the database.

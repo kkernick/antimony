@@ -15,7 +15,7 @@ use std::{borrow::Cow, fs, path::Path};
 pub type DirMap = Map<DirType, Vec<String>>;
 
 /// The kind of entry in a `DirMap`.
-#[derive(PartialEq, Eq, Hash, Copy, Clone, bitcode::Encode, bitcode::Decode)]
+#[derive(PartialEq, Eq, Hash, Copy, Clone, Debug, bitcode::Encode, bitcode::Decode)]
 pub enum DirType {
     /// Files
     File = 0,
@@ -195,11 +195,7 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
 /// patterns.s
 pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
     let mut results: Map<String, Set<String>> = Map::default();
-    let object = if lib {
-        Object::Library
-    } else {
-        Object::Binary
-    };
+    let object = if lib { Object::Library } else { Object::Binary };
 
     // Resolve each pattern's (dir, base) pair up front.
     // For the lib case, dir starts empty and is resolved per-root below.

@@ -1,5 +1,5 @@
 name = "kde-inhibit"
-description = "Drop into a debug shell"
+description = "Use kde-inhibit to prevent sleep while running"
 conditional = "command -v /usr/bin/kde-inhibit"
 binaries = ["kde-inhibit"]
 sandbox_args = ["kde-inhibit", "--power"]

@@ -34,11 +34,11 @@ impl Args {
         let object = self.object.unwrap_or(Object::Profile);
         let export = |name: &str| -> Result<()> {
             let content = if !self.system
-                && let Ok(user) = USER_STORE.borrow().fetch(name, object)
+                && let Ok(user) = USER_STORE.borrow().bytes(name, object)
             {
                 user
             } else if object != Object::Seccomp
-                && let Ok(system) = SYSTEM_STORE.borrow().fetch(name, object)
+                && let Ok(system) = SYSTEM_STORE.borrow().bytes(name, object)
             {
                 system
             } else {

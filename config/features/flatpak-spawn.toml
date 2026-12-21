@@ -1,7 +1,7 @@
 name = "flatpak-spawn"
 description = "Use Antimony-Spawn to permit sandboxes to run other applications under Antimony."
 landlock = false
-binaries = ["bwrap", "$AT_HOME/utilities/antimony-spawn=/usr/bin/flatpak-spawn", "bash"]
+binaries = ["bwrap", "$AT_HOME/utilities/antimony-spawn=/usr/bin/flatpak-spawn"]
 namespaces = ["User"]
 
 [files.platform]

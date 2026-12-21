@@ -1,5 +1,5 @@
 id = "dev.mufeed.Wordbook"
-features = ["libadwaita", "python", "locale", "https"]
+features = ["libadwaita", "python", "locale", "https", "dns"]
 
 [home]
 policy = "Enabled"

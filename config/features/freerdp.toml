@@ -1,6 +1,5 @@
 name = "freerdp"
 description = "RDP support via FreeRDP"
-requires = ["network"]
 
 [libraries]
 files = ["libfreerdp3*", "libwinpr*"]

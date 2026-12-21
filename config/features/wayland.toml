@@ -1,9 +1,6 @@
 name = "wayland"
 description = "Provide the wayland socket."
 
-[ipc]
-wayland = true
-
 [environment]
 DESKTOP_SESSION = "$DESKTOP_SESSION"
 XDG_CURRENT_DESKTOP = "$XDG_CURRENT_DESKTOP"
@@ -11,6 +8,9 @@ XDG_SESSION_TYPE = "wayland"
 
 [libraries]
 files = ["libwayland*"]
+
+[ipc]
+wayland = true
 
 [files.platform]
 ro = ["/usr/share/xkeyboard-config-2", "/usr/share/X11/xkb"]

@@ -1,6 +1,3 @@
 name = "gcc"
 description = "The GNU Compiler Collection."
 binaries = ["ld", "gcc", "objdump", "ldconfig", "cc"]
-
-[libraries]
-no_sof = true

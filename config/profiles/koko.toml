@@ -1,0 +1,11 @@
+id = "org.kde.koko"
+features = ["qt6-sql", "qt6-qml", "kf6"]
+
+[home]
+policy = "Enabled"
+
+[ipc]
+owns = ["org.kde.koko.*"]
+
+[files.user]
+rw = ["Pictures"]

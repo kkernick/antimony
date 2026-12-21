@@ -111,4 +111,12 @@ impl super::BackingStore for Store {
         as_effective!({ fs::remove_file(self.path(name, object)) })?;
         Ok(())
     }
+
+    #[inline]
+    fn purge(&self, object: Object) -> Result<(), super::Error> {
+        as_effective!(Result<(), super::Error>, {
+            fs::remove_dir_all(self.root_path(object))?;
+            Ok(())
+        })
+    }
 }

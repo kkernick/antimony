@@ -1,4 +1,4 @@
-features = ["pipewire", "electron", "xdg-open", "https", "vaapi", "mpris"]
+features = ["pipewire", "electron", "dns", "xdg-open", "https", "vaapi", "mpris"]
 
 [home]
 policy = "Enabled"

@@ -1,5 +1,4 @@
-features = ["electron", "tray", "kf6"]
-namespaces = ["Net"]
+features = ["electron", "localhost", "kf6", "tray"]
 
 [home]
 policy = "Enabled"
