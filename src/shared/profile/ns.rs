@@ -1,5 +1,53 @@
 use clap::ValueEnum;
+use landlock::ruleset::NamespaceType;
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    cli,
+    shared::{Set, extend_option},
+};
+
+/// All namespaces besides ALL
+pub static NAMESPACES: [Namespace; 6] = [
+    Namespace::User,
+    Namespace::Ipc,
+    Namespace::Pid,
+    Namespace::Net,
+    Namespace::Uts,
+    Namespace::CGroup,
+];
+
+/// Namespaces. By default, none are shared. You will likely not need to use these
+/// directly, as they are included in relevant features.
+#[derive(PartialEq, Eq, Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Namespaces {
+    /// The set of namespaces that should be shared from the host, rather than creating
+    /// an isolated namespace for the sandbox.
+    pub shared: Option<Set<Namespace>>,
+
+    /// The set of namespaces that the sandbox should be permitted to create.
+    pub permitted: Option<Set<Namespace>>,
+}
+impl Namespaces {
+    /// Merge two Namespaces.
+    pub fn merge(&mut self, ns: Self) {
+        extend_option(&mut self.permitted, ns.permitted);
+        extend_option(&mut self.shared, ns.shared);
+    }
+
+    /// Construct a Namespace from the command line.
+    pub fn from_args(args: &mut cli::run::Args) -> Option<Self> {
+        let mut ns: Option<Self> = None;
+        if let Some(shared) = args.shared_ns.take() {
+            ns.get_or_insert_default().shared = Some(shared.into_iter().collect());
+        }
+        if let Some(permitted) = args.permitted_ns.take() {
+            ns.get_or_insert_default().permitted = Some(permitted.into_iter().collect());
+        }
+        ns
+    }
+}
 
 /// Namespaces. By default, none are shared. You will likely not need to use these
 /// directly, as they are included in relevant features.
@@ -39,6 +87,33 @@ impl std::fmt::Display for Namespace {
             Self::Net => write!(f, "Net"),
             Self::Uts => write!(f, "Uts"),
             Self::CGroup => write!(f, "Cgroup"),
+        }
+    }
+}
+impl From<Namespace> for NamespaceType {
+    fn from(val: Namespace) -> Self {
+        match val {
+            Namespace::All => Self::all(),
+            Namespace::User => Self::User,
+            Namespace::Ipc => Self::Ipc,
+            Namespace::Pid => Self::Pid,
+            Namespace::Net => Self::Net,
+            Namespace::Uts => Self::Uts,
+            Namespace::CGroup => Self::CGroup,
+        }
+    }
+}
+impl Namespace {
+    #[must_use]
+    pub const fn unshare(&self) -> &'static str {
+        match self {
+            Self::User => "--unshare-user",
+            Self::Ipc => "--unshare-ipc",
+            Self::Pid => "--unshare-pid",
+            Self::Net => "--unshare-net",
+            Self::Uts => "--unshare-uts",
+            Self::CGroup => "--unshare-cgroup",
+            Self::All => "--unshare-all",
         }
     }
 }

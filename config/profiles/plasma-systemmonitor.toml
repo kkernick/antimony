@@ -1,6 +1,6 @@
 id = "org.kde.plasma-systemmonitor"
 features = ["cgroup", "ksysguard", "kf6", "qt6-qml", "network"]
-namespaces = ["Pid"]
+namespaces.shared = ["Pid"]
 
 [home]
 policy = "Enabled"

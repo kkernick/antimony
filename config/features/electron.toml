@@ -2,7 +2,7 @@ name = "electron"
 description = "For Chromium/Electron applications"
 requires = ["qt6", "gtk3"]
 devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
-namespaces = ["User"]
+namespaces.permitted = ["User"]
 
 [home]
 lock = true

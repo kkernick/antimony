@@ -4,8 +4,8 @@ mod env;
 mod fab;
 mod files;
 mod home;
-mod post;
 mod ipc;
+mod post;
 mod syscalls;
 
 use crate::{
@@ -216,7 +216,7 @@ pub fn setup<'a>(
     .name(&args.profile)
     .mode(user::Mode::Real)
     .args([
-        "--new-session", "--die-with-parent",
+        "--new-session", "--die-with-parent", "--as-pid-1",
         "--proc", "/proc",
         "--dev", "/dev",
         "--tmpfs", "/tmp",
@@ -255,22 +255,20 @@ pub fn setup<'a>(
 
             // This rule is necessary, but not as permissive as it seems, since most sandboxes are in a
             // separate PID namespace.
-            update_policy("/proc", &mut policy, RW);
+            update_policy("/proc", &mut policy, *RW);
 
             // We need to be able to traverse paths.
-            update_policy("/", &mut policy, [Filesystem::ReadDir]);
+            update_policy("/", &mut policy, Filesystem::ReadDir);
 
             update_policy(
                 "/dev",
                 &mut policy,
-                [
-                    Filesystem::ReadDir,
-                    Filesystem::ReadFile,
-                    Filesystem::Ioctl,
-                    Filesystem::WriteFile,
-                ],
+                Filesystem::ReadDir
+                    | Filesystem::ReadFile
+                    | Filesystem::Ioctl
+                    | Filesystem::WriteFile,
             );
-            update_policy("/tmp", &mut policy, RW);
+            update_policy("/tmp", &mut policy, *RW);
             (Some(policy), false)
         }
 

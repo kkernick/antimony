@@ -1,44 +1,36 @@
 //! Construct namespaces.
 
-use crate::shared::profile::ns::Namespace;
+use crate::shared::profile::ns::{NAMESPACES, Namespace};
+use landlock::ruleset::Permission;
 use spawn::SpawnError;
+use std::ops::BitOrAssign;
 
 pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
-    let mut namespaces = info.profile.namespaces.take().unwrap_or_default();
-    // All overrules None.
-    if namespaces.contains(&Namespace::All) {
-        namespaces.extend([
-            Namespace::User,
-            Namespace::Ipc,
-            Namespace::Pid,
-            Namespace::Net,
-            Namespace::Uts,
-            Namespace::CGroup,
-        ]);
+    let namespaces = info.profile.namespaces.take().unwrap_or_default();
+    let mut shared = namespaces.shared.unwrap_or_default();
+
+    if shared.contains(&Namespace::All) {
+        shared.extend(NAMESPACES);
+    }
+    for ns in NAMESPACES {
+        if !shared.contains(&ns) {
+            info.handle.arg_i(ns.unshare());
+        }
     }
 
-    if !namespaces.contains(&Namespace::User) {
-        info.handle.args_i([
-            "--unshare-user",
-            "--disable-userns",
-            "--assert-userns-disabled",
-        ]);
+    let permitted = namespaces.permitted.unwrap_or_default();
+    if !permitted.contains(&Namespace::User) {
+        info.handle
+            .args_i(["--disable-userns", "--assert-userns-disabled"]);
     }
-    if !namespaces.contains(&Namespace::Ipc) {
-        info.handle.arg_i("--unshare-ipc");
-    }
-    if !namespaces.contains(&Namespace::Pid) {
-        info.handle.arg_i("--unshare-pid");
-    }
-
-    if !namespaces.contains(&Namespace::Net) {
-        info.handle.arg_i("--unshare-net");
-    }
-    if !namespaces.contains(&Namespace::Uts) {
-        info.handle.arg_i("--unshare-uts");
-    }
-    if !namespaces.contains(&Namespace::CGroup) {
-        info.handle.arg_i("--unshare-cgroup");
+    if let Some(policy) = info.policy {
+        policy.permissions.bitor_assign(Permission::Namespace);
+        for p in permitted {
+            policy
+                .namespaces
+                .get_or_insert_default()
+                .bitor_assign(p.into());
+        }
     }
 
     Ok(())

@@ -1,11 +1,12 @@
 #![allow(clippy::missing_errors_doc, clippy::absolute_paths)]
 //!  Features are miniature profiles used by the latter for common functionality.
 
-use super::profile::{ipc::Ipc, ns::Namespace};
+use super::profile::ipc::Ipc;
 use crate::shared::{
     Map, Set, edit, extend_option,
     profile::{
-        self, Profile, files::Files, home, hooks::Hooks, lib::Libraries, seccomp::SeccompPolicy,
+        self, Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces,
+        seccomp::SeccompPolicy,
     },
     store::{self, Object},
     which::AntimonyWhich,
@@ -82,7 +83,7 @@ pub struct Feature {
     pub devices: Option<Set<String>>,
 
     /// Namespaces required.
-    pub namespaces: Option<Set<Namespace>>,
+    pub namespaces: Option<Namespaces>,
 
     /// Arguments to pass to Bubblewrap directly before the program. This could be actual bubblewrap arguments,
     /// or a wrapper for the sandbox.
@@ -328,10 +329,13 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         let p_files = profile.files.get_or_insert_default();
         p_files.merge(files);
     }
+    if let Some(ns) = feature.namespaces.take() {
+        let p_ns = profile.namespaces.get_or_insert_default();
+        p_ns.merge(ns);
+    }
 
     extend_option(&mut profile.binaries, feature.binaries);
     extend_option(&mut profile.devices, feature.devices);
-    extend_option(&mut profile.namespaces, feature.namespaces);
     extend_option(&mut profile.sandbox_args, feature.sandbox_args);
     extend_option(&mut profile.ignored_exit_codes, feature.ignored_exit_codes);
 

@@ -14,7 +14,7 @@ use crate::{
 use anyhow::Result;
 use clap::ValueHint;
 use console::style;
-use landlock::ruleset::{Filesystem, Flag, Network, Scope};
+use landlock::ruleset::{Filesystem, Flag, NamespaceType, Network, Scope};
 use seccomp::syscall::Syscall;
 use similar::{Algorithm, TextDiff};
 
@@ -57,14 +57,9 @@ impl Args {
             };
 
             println!("{}", style("=== Path Restrictions ===").bold());
-            for (name, set) in [
-                ("RO", RO.as_slice()),
-                ("RW", RW.as_slice()),
-                ("RX", RX.as_slice()),
-                ("WX", WX.as_slice()),
-            ] {
+            for (name, set) in [("RO", *RO), ("RW", *RW), ("RX", *RX), ("WX", *WX)] {
                 msg(
-                    set.iter().all(|p| p.supported()),
+                    set.iter().all(Filesystem::supported),
                     name,
                     "All properties are supported on this kernel.",
                     "One or more properties are unsupported on this kernel. Landlock may only be able to partially enforce this scheme!",
@@ -117,6 +112,13 @@ impl Args {
                 "TSync",
                 "Landlock can enforce thread synchronization.",
                 "Landlock cannot enforce thread synchronization. This is unlikely to be a security issue, as the policy is enforced before the application is launched.",
+            );
+            println!("{}", style("\n=== Namespaces ===").bold());
+            msg(
+                NamespaceType::all().supported(),
+                "Namespace",
+                "Landlock can enforce namespace creation.",
+                "Landlock cannot enforce namespace creation.",
             );
         } else if matches!(object, Object::Seccomp) {
             if let Some(name) = self.name {

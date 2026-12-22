@@ -223,9 +223,13 @@ pub struct Args {
     #[arg(long, alias = "device", value_delimiter = ' ', num_args = 1..)]
     pub devices: Option<Vec<String>>,
 
-    /// Add namespaces
-    #[arg(long, alias = "namespace", value_delimiter = ' ', num_args = 1..)]
-    pub namespaces: Option<Vec<Namespace>>,
+    /// Namespaces shared from the host
+    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    pub shared_ns: Option<Vec<Namespace>>,
+
+    /// Namespaces the sandbox is permitted to create.
+    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    pub permitted_ns: Option<Vec<Namespace>>,
 
     /// Add environment variables in KEY=VALUE syntax
     #[arg(long, alias = "env", value_delimiter = ' ', num_args = 1..)]

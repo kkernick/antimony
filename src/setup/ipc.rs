@@ -113,36 +113,25 @@ pub fn run(
         let landlock_path = cache.join("ll.policy");
         if !landlock_path.exists() {
             let mut policy = LandlockPolicy::default();
-            update_policy(
-                "/",
-                &mut policy,
-                [Filesystem::ReadDir, Filesystem::ReadFile],
-            );
+
+            update_policy("/", &mut policy, Filesystem::ReadDir | Filesystem::ReadFile);
 
             for lib in ["/usr/lib", "/usr/lib64", "/lib", "/lib64"] {
                 update_policy(
                     lib,
                     &mut policy,
-                    [
-                        Filesystem::ReadDir,
-                        Filesystem::ReadFile,
-                        Filesystem::Execute,
-                    ],
+                    Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Execute,
                 );
             }
 
             for bin in BINARY_ROOTS.iter() {
-                update_policy(
-                    bin,
-                    &mut policy,
-                    [Filesystem::ReadFile, Filesystem::Execute],
-                );
+                update_policy(bin, &mut policy, Filesystem::ReadFile | Filesystem::Execute);
             }
 
             update_policy(
                 runtime.as_ref(),
                 &mut policy,
-                [Filesystem::ReadDir, Filesystem::ReadFile, Filesystem::Unix],
+                Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Unix,
             );
 
             let policy_string = bitcode::serialize(&policy)?;
@@ -254,7 +243,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         && let Some(policy) = &mut args.policy
     {
         for sock in sockets {
-            update_policy(sock, policy, [Filesystem::MakeSock, Filesystem::Unix]);
+            update_policy(sock, policy, Filesystem::MakeSock | Filesystem::Unix);
         }
     }
 
@@ -295,8 +284,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     }
 
     let runtime = RUNTIME_STR.as_str();
-    let mut permissions: Set<_> = RW.into_iter().collect();
-    permissions.insert(Filesystem::Unix);
+    let permissions = *RW | Filesystem::Unix;
 
     if ipc.wayland.unwrap_or(false) {
         let (path, display) = {
@@ -342,7 +330,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         ]);
 
         if let Some(policy) = &mut args.policy {
-            update_policy(runtime, policy, permissions.clone());
+            update_policy(runtime, policy, permissions);
         }
     }
 
@@ -354,7 +342,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             "/var/run/dbus/system_bus_socket",
         ]);
         if let Some(policy) = &mut args.policy {
-            update_policy("/var/run/dbus", policy, permissions.clone());
+            update_policy("/var/run/dbus", policy, permissions);
         }
     }
 
@@ -384,7 +372,8 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         ].into_iter().map(ToOwned::to_owned).collect();
 
         if let Some(namespaces) = &args.profile.namespaces
-            && (namespaces.contains(&Namespace::Net) || namespaces.contains(&Namespace::All))
+            && let Some(shared) = &namespaces.shared
+            && (shared.contains(&Namespace::Net) || shared.contains(&Namespace::All))
         {
             info_contents.push("shared=network;".to_owned());
         }

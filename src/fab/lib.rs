@@ -354,13 +354,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
         }
     }
 
-    let allowed: Set<_> = [
-        Filesystem::ReadFile,
-        Filesystem::ReadDir,
-        Filesystem::Execute,
-    ]
-    .into_iter()
-    .collect();
+    let allowed = Filesystem::ReadFile | Filesystem::ReadDir | Filesystem::Execute;
 
     if no_sof {
         mount_roots("", info.handle)?;
@@ -472,7 +466,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                         let sof_path = sof.join(dir.trim_prefix('/'));
                         as_effective!({ create_path(sof_path.as_path()) })?;
                     } else if !home && let Some(policy) = info.policy {
-                        update_policy(dir.as_str(), policy, allowed.clone());
+                        update_policy(dir.as_str(), policy, allowed);
                     }
 
                     info.handle
@@ -483,7 +477,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
     }
     if let Some(policy) = info.policy {
         for root in ROOTS.iter() {
-            update_policy(root.as_str(), policy, allowed.clone());
+            update_policy(root.as_str(), policy, allowed);
         }
     }
 

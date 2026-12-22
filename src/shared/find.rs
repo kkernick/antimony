@@ -6,7 +6,6 @@ use crate::{
     timer,
 };
 use anyhow::Result;
-use log::trace;
 use rayon::prelude::*;
 use std::{borrow::Cow, fs, path::Path};
 
@@ -213,7 +212,6 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
         })
         .collect();
 
-    trace!("{results:?} for {resolved:?}");
     if !resolved.is_empty() {
         // For the lib case, we match against every root.
         let roots: Vec<String> = if lib {
@@ -238,8 +236,6 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                 };
 
                 if Path::new(path.as_ref()).exists() {
-                    trace!("Crawling {path} for {base}");
-
                     let crawled = if let Some(cached) = directories.get(path.as_ref()) {
                         cached
                     } else {
@@ -269,8 +265,6 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
             results.insert(pattern.to_string(), write_cache(pattern, local, object)?);
         }
     }
-
-    trace!("{results:?}");
 
     // Flatten down.
     Ok(results.into_values().flatten().collect())

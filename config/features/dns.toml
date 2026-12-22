@@ -4,3 +4,4 @@ requires = ["network"]
 
 [ipc.network]
 connect = [53]
+bind = [0]

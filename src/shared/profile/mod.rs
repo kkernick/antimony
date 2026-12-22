@@ -21,7 +21,7 @@ use crate::{
         Map, Set, edit,
         env::HOME,
         extend_cmdline, extend_option, feature,
-        profile::lib::Libraries,
+        profile::{lib::Libraries, ns::Namespaces},
         store::{self, CACHE_STORE, Object},
         which::which,
     },
@@ -164,7 +164,7 @@ pub struct Profile {
     pub devices: Option<Set<String>>,
 
     /// Namespaces, such as User and Net.
-    pub namespaces: Option<Set<ns::Namespace>>,
+    pub namespaces: Option<Namespaces>,
 
     /// Environment Variable Keypairs
     pub environment: Option<Map<String, String>>,
@@ -217,7 +217,6 @@ impl Profile {
         extend_cmdline(&mut profile.conflicts, args.conflicts.take());
         extend_cmdline(&mut profile.binaries, args.binaries.take());
         extend_cmdline(&mut profile.devices, args.devices.take());
-        extend_cmdline(&mut profile.namespaces, args.namespaces.take());
         extend_cmdline(
             &mut profile.ignored_exit_codes,
             args.ignored_exit_codes.take(),
@@ -227,6 +226,7 @@ impl Profile {
         profile.files = files::Files::from_args(args);
         profile.ipc = ipc::Ipc::from_args(args);
         profile.home = home::Home::from_args(args);
+        profile.namespaces = ns::Namespaces::from_args(args);
 
         if let Some(env) = args.envs.take() {
             let environment = profile.environment.get_or_insert_default();
@@ -438,9 +438,16 @@ impl Profile {
             }
         }
 
+        if let Some(ns) = profile.namespaces {
+            if let Some(s_ns) = &mut self.namespaces {
+                s_ns.merge(ns);
+            } else {
+                self.namespaces = Some(ns);
+            }
+        }
+
         extend_option(&mut self.configuration, profile.configuration);
         extend_option(&mut self.environment, profile.environment);
-        extend_option(&mut self.namespaces, profile.namespaces);
         extend_option(&mut self.binaries, profile.binaries);
         extend_option(&mut self.devices, profile.devices);
         extend_option(&mut self.features, profile.features);

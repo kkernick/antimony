@@ -1,6 +1,6 @@
 id = "opensnitch_ui"
 features = ["python", "qt6-sql", "kf6", "tray"]
-namespaces = ["Pid"]
+namespaces.shared = ["Pid"]
 
 [home]
 policy = "Enabled"

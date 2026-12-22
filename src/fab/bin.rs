@@ -568,7 +568,7 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
                 info.handle
                     .args_i(["--overlay-src", &str, "--tmp-overlay", &str]);
                 if let Some(policy) = info.policy {
-                    update_policy(&src, policy, RX);
+                    update_policy(&src, policy, *RX);
                 }
             }
             info.handle.args_i(["--symlink", &str, root]);
@@ -644,10 +644,10 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
             if dest.is_file() && elf_filter(&str).unwrap_or_default() {
                 binaries.insert(str.into_owned());
                 if let Some(policy) = info.policy {
-                    update_policy(dest, policy, RX);
+                    update_policy(dest, policy, *RX);
                 }
             } else if let Some(policy) = info.policy {
-                update_policy(dest, policy, RX);
+                update_policy(dest, policy, *RX);
             }
         });
 }
@@ -714,7 +714,7 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
             timer!("::libraries", {
                 parsed.directories.into_iter().for_each(|dir| {
                     if let Some(policy) = info.policy {
-                        update_policy(dir.clone(), policy, RX);
+                        update_policy(dir.clone(), policy, *RX);
                     }
                     let _ = libraries.directories.get_or_insert_default().insert(dir);
                 });
@@ -729,8 +729,8 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
             if !in_lib(&link) {
                 info.handle.args_i(["--symlink", &src, &link]);
                 if let Some(policy) = info.policy {
-                    update_policy(link, policy, RX);
-                    update_policy(src, policy, RX);
+                    update_policy(link, policy, *RX);
+                    update_policy(src, policy, *RX);
                 }
             }
         }
@@ -758,7 +758,7 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
 
     if let Some(policy) = info.policy {
         for dir in directories {
-            update_policy(dir, policy, RX);
+            update_policy(dir, policy, *RX);
         }
 
         // Add the libraries for the landlock utility.

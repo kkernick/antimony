@@ -43,11 +43,7 @@ fn get_x(
         update_policy(
             parent,
             policy,
-            [
-                Filesystem::Execute,
-                Filesystem::ReadFile,
-                Filesystem::ReadDir,
-            ],
+            Filesystem::Execute | Filesystem::ReadFile | Filesystem::ReadDir,
         );
     }
     Ok(())

@@ -15,12 +15,13 @@ use spawn::{Spawner, StreamMode};
 use std::{
     fs::{self, File, TryLockError},
     io::ErrorKind,
+    ops::BitOrAssign,
 };
 
 #[allow(clippy::too_many_lines)]
 pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
     let (src, dest, perm) = if args.profile.lockdown.unwrap_or(false) {
-        (None, "/home/antimony", RW.as_slice())
+        (None, "/home/antimony", *RW)
     } else if let Some(home) = &args.profile.home
         && let Some(mut policy) = home.policy
     {
@@ -165,13 +166,13 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
         };
 
         let policy = match policy {
-            HomePolicy::Enabled | HomePolicy::None | HomePolicy::Overlay => RW.as_slice(),
-            HomePolicy::ReadOnly => RO.as_slice(),
+            HomePolicy::Enabled | HomePolicy::None | HomePolicy::Overlay => *RW,
+            HomePolicy::ReadOnly => *RO,
         };
 
         (ret, dest, policy)
     } else {
-        (None, "/home/antimony", RW.as_slice())
+        (None, "/home/antimony", *RW)
     };
 
     if let Some(l_policy) = &mut args.policy {
@@ -180,7 +181,7 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
             .get_or_insert_default()
             .entry(String::from(dest))
             .or_default()
-            .extend(perm);
+            .bitor_assign(perm);
     }
 
     Ok(src)

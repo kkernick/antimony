@@ -47,12 +47,12 @@ pub fn localize(
         && let Some(parent) = Path::new(&dest).parent()
     {
         match mode {
-            FileMode::ReadOnly => update_policy(parent, policy, RO),
-            FileMode::ReadWrite => update_policy(parent, policy, RW),
+            FileMode::ReadOnly => update_policy(parent, policy, *RO),
+            FileMode::ReadWrite => update_policy(parent, policy, *RW),
             FileMode::Executable => {
-                update_policy(parent, policy, [Filesystem::ReadFile, Filesystem::Execute]);
+                update_policy(parent, policy, Filesystem::ReadFile | Filesystem::Execute);
             }
-            FileMode::ExecWrite => update_policy(parent, policy, WX),
+            FileMode::ExecWrite => update_policy(parent, policy, *WX),
         }
     }
 
@@ -66,7 +66,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                 let (_, dest) = localize_path(temp, false)?;
                 info.handle.args_i(["--tmpfs", &dest]);
                 if let Some(policy) = info.policy {
-                    update_policy(dest, policy, RW);
+                    update_policy(dest, policy, *RW);
                 }
             }
         }
@@ -79,7 +79,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                 if let Some(policy) = info.policy
                     && let Some(parent) = Path::new(dst.as_ref()).parent()
                 {
-                    update_policy(parent, policy, RO);
+                    update_policy(parent, policy, *RO);
                 }
             }
         }
@@ -109,10 +109,10 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             for (path, mode) in permissions {
                 let (_, dest) = localize_path(path, false)?;
                 match mode {
-                    FileMode::ReadOnly => update_policy(dest, policy, RO),
-                    FileMode::ReadWrite => update_policy(dest, policy, RW),
-                    FileMode::Executable => update_policy(dest, policy, RX),
-                    FileMode::ExecWrite => update_policy(dest, policy, WX),
+                    FileMode::ReadOnly => update_policy(dest, policy, *RO),
+                    FileMode::ReadWrite => update_policy(dest, policy, *RW),
+                    FileMode::Executable => update_policy(dest, policy, *RX),
+                    FileMode::ExecWrite => update_policy(dest, policy, *WX),
                 }
             }
         }

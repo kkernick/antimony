@@ -34,9 +34,6 @@ description = ""
 # Devices to pass, such as /dev/dri
 # devices = []
 
-# Namespaces: "All", "User", "Ipc", "Pid", "Net", "Uts", "CGroup"
-# namespaces = []
-
 # A list of arguments to pass to the sandbox before adding the main application. This can be used
 # to add arguments to Bubblewrap directly, or to install a wrapper (Such as zypak). There are special
 # values, as well:
@@ -78,6 +75,16 @@ description = ""
 # In Notifying Mode, the sandbox runs under a monitor that prompts the user via the Notification Portal for each
 # unrecognized syscall. It has similar implications to Permissive.
 # seccomp = "Notifying"
+
+# Namespaces: "All", "User", "Ipc", "Pid", "Net", "Uts", "CGroup"
+# [namespaces]
+#
+# Namespaces that should be shared from the host, rather than creating an isolated space.
+# shared = []
+#
+# Namespaces that the sandbox should be permitted to create. Unlike other landlock restrictions, if undefined
+# no namespaces are permitted.
+# permitted = []
 
 # Additional libraries to pass to the sandbox.
 # [libraries]
