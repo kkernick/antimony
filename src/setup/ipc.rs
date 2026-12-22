@@ -430,6 +430,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
 
                 syscalls::install_filter(
                     "xdg-dbus-proxy",
+                    &None,
                     args.instance,
                     Some(policy),
                     &Set::default(),

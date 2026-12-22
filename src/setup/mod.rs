@@ -42,6 +42,7 @@ use user::as_effective;
 /// The information passed to the various setup functions.
 struct Args<'a> {
     pub profile: Profile,
+    pub config: Option<String>,
     pub id: String,
     pub name: Cow<'a, str>,
     pub handle: Spawner,
@@ -85,10 +86,8 @@ pub fn setup<'a>(
     args: &'a mut super::cli::run::Args,
     flush_defer: bool,
 ) -> Result<Info> {
-    let (mut profile, hash) = timer!(
-        "::load",
-        Profile::new(&name, args.config.take(), Some(args), false)
-    )?;
+    let config = args.config.take();
+    let (mut profile, hash) = timer!("::load", Profile::new(&name, &config, Some(args), false))?;
 
     let name_hash = format!("{}-{hash}", if name.len() > 8 { &name[..8] } else { &name });
     let mut sys_dir = CACHE_DIR.join("run").join(&name_hash);
@@ -291,6 +290,7 @@ pub fn setup<'a>(
 
     let mut a = Args {
         profile,
+        config,
         id,
         name: name.clone(),
         handle,

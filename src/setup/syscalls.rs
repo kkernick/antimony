@@ -18,9 +18,10 @@ use spawn::Spawner;
 use temp::Temp;
 
 /// Install a filter onto a handle.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::ref_option)]
 pub fn install_filter(
     name: &str,
+    config: &Option<String>,
     instance: &Temp,
     policy: Option<SeccompPolicy>,
     binaries: &Set<String>,
@@ -35,9 +36,9 @@ pub fn install_filter(
     monitor: &mut Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 ) -> Result<()> {
     // Get our syscalls for this process.
-    if let Some((filter, fd, audit)) =
-        syscalls::new(name, instance, policy, binaries, lockdown, network.0)?
-    {
+    if let Some((filter, fd, audit)) = syscalls::new(
+        name, config, instance, policy, binaries, lockdown, network.0,
+    )? {
         // Attach it.
         main.seccomp_i(filter);
 
@@ -148,6 +149,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     {
         install_filter(
             &args.name,
+            &args.config,
             args.instance,
             seccomp,
             binaries,

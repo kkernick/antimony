@@ -250,7 +250,7 @@ impl Profile {
     #[allow(clippy::too_many_lines)]
     pub fn new(
         name: &str,
-        config: Option<String>,
+        config: &Option<String>,
         args: Option<&mut cli::run::Args>,
         foreign: bool,
     ) -> Result<(Self, String), Error> {
@@ -286,7 +286,7 @@ impl Profile {
             }
         }
 
-        let hash = format!("{}", profile.hash(&config)?);
+        let hash = format!("{}", profile.hash(config)?);
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash, Object::Profile) {
             return Ok((toml::from_slice(bytes.as_slice())?, hash));
         }
@@ -320,12 +320,12 @@ impl Profile {
             .unwrap_or_else(|| std::iter::once("default").map(String::from).collect());
 
         for inherit in inherits {
-            profile.merge(Self::new(&inherit, None, None, true)?.0)?;
+            profile.merge(Self::new(&inherit, &None, None, true)?.0)?;
         }
 
         if let Some(config) = config {
             if let Some(configuration) = &mut profile.configuration {
-                match configuration.remove(&config) {
+                match configuration.remove(config) {
                     Some(conf) => {
                         let hooks = conf.hooks.clone();
                         profile = profile.base(conf)?;

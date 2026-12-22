@@ -7,6 +7,7 @@ use crate::shared::{
     profile::seccomp::SeccompPolicy as Policy,
     store::{Object, USER_STORE},
 };
+use anyhow::Result;
 use inotify::{Inotify, WatchMask};
 use log::{debug, error, warn};
 use nix::{
@@ -19,6 +20,7 @@ use nix::{
 use parking_lot::ReentrantMutex;
 use seccomp::{self, action::Action, attribute::Attribute, filter::Filter, syscall::Syscall};
 use std::{
+    borrow::Cow,
     fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, IoSlice},
@@ -27,8 +29,10 @@ use std::{
         unix::net::UnixStream,
     },
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
-    sync::{Arc, LazyLock},
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::sleep,
     time::Duration,
 };
@@ -93,10 +97,8 @@ impl SeccompPolicy {
     /// If the document could not be written.
     pub fn flush(&self, name: &str) -> Result<(), Error> {
         let bytes = bitcode::encode(self);
-        USER_STORE
-            .borrow()
-            .dump(name, Object::Seccomp, &bytes)
-            .map_err(Error::from)
+        USER_STORE.borrow().dump(name, Object::Seccomp, &bytes)?;
+        Ok(())
     }
 }
 
@@ -156,9 +158,8 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
 
         match poll(&mut pollfd, PollTimeout::from(100u16)) {
             Ok(0) => {
-                // Timed out: commit anything we've accumulated so far.
                 if dirty {
-                    flush_policies(&policies);
+                    flush_policies(&mut policies);
                     dirty = false;
                 }
                 continue;
@@ -237,16 +238,17 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
         buf.drain(..offset);
     }
 
-    flush_policies(&policies);
+    flush_policies(&mut policies);
 
     term
 }
 
 /// Persist every accumulated policy to the store, warning on any that fail.
-fn flush_policies(policies: &Map<String, SeccompPolicy>) {
-    for (name, policy) in policies {
-        if let Err(e) = policy.flush(name) {
-            warn!("Failed to flush SECCOMP policy for {name}: {e}");
+fn flush_policies(policies: &mut Map<String, SeccompPolicy>) {
+    for (name, policy) in policies.iter_mut() {
+        match merge(policy, name) {
+            Ok(merged) => *policy = merged,
+            Err(e) => warn!("Failed to flush SECCOMP policy for {name}: {e}"),
         }
     }
 }
@@ -257,7 +259,7 @@ pub fn send_packet(
     call: Option<i32>,
     allow: bool,
     fd: &Arc<ReentrantMutex<OwnedFd>>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let packet = Packet {
         profile,
         call,
@@ -414,6 +416,7 @@ pub fn get_calls(name: &str, p_binaries: &Set<String>, network: Option<Policy>) 
 )]
 pub fn new(
     name: &str,
+    config: &Option<String>,
     instance: &Temp,
     policy: Option<Policy>,
     binaries: &Set<String>,
@@ -421,7 +424,11 @@ pub fn new(
     network: Option<Policy>,
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>, Error> {
     if let Some(policy) = policy {
-        let (mut syscalls, bwrap) = get_calls(name, binaries, network);
+        let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
+            Cow::Owned(format!("{name}-{config}"))
+        });
+
+        let (mut syscalls, bwrap) = get_calls(&name, binaries, network);
         let notify = policy == Policy::Permissive || policy == Policy::Notifying;
         let mut filter = if notify {
             Filter::new(Action::Notify)?
@@ -432,7 +439,7 @@ pub fn new(
         if notify || network.is_some() {
             filter.set_notifier(Notifier::new(
                 instance.full().join("monitor"),
-                name.to_owned(),
+                name.into_owned(),
             ));
         }
 
@@ -506,7 +513,7 @@ pub fn new(
 ///
 /// ## Errors
 /// If the store cannot be queried or modified.
-pub fn clean() -> anyhow::Result<()> {
+pub fn clean() -> Result<()> {
     if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
         for name in profiles {
             if name == "xdg-dbus-proxy" {
@@ -532,7 +539,7 @@ pub fn clean() -> anyhow::Result<()> {
 ///
 /// ## Errors
 /// If the imported policy could not be decoded, or the merge failed.
-pub fn merge(policy: &SeccompPolicy, name: &str) -> anyhow::Result<()> {
+pub fn merge(policy: &SeccompPolicy, name: &str) -> Result<SeccompPolicy> {
     let mut existing = SeccompPolicy::load(name);
     for (path, calls) in &policy.binaries {
         existing
@@ -546,5 +553,5 @@ pub fn merge(policy: &SeccompPolicy, name: &str) -> anyhow::Result<()> {
         .extend(policy.allow_urls.iter().cloned());
     existing.deny_urls.extend(policy.deny_urls.iter().cloned());
     existing.flush(name)?;
-    Ok(())
+    Ok(existing)
 }

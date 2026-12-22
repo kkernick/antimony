@@ -124,19 +124,24 @@ impl Args {
             if let Some(name) = self.name {
                 let policy = syscalls::SeccompPolicy::load(&name);
 
-                let mut syscalls: Vec<_> = policy
-                    .binaries
-                    .values()
-                    .flatten()
-                    .copied()
-                    .filter_map(|e| Syscall::get_name(e).ok())
-                    .collect();
+                println!("{}", style("\n=== Binaries ===").bold());
+                for (binary, syscalls) in policy.binaries {
+                    let mut syscalls: Vec<_> = syscalls
+                        .into_iter()
+                        .map(Syscall::get_name)
+                        .filter_map(Result::ok)
+                        .collect();
+                    syscalls.sort();
+                    println!(
+                        "{} => {}",
+                        style(binary).italic().magenta(),
+                        style(syscalls.join(" ")).bold()
+                    );
+                }
 
-                syscalls.sort();
+                println!("{}", style("\n=== Network ===").bold());
                 println!(
-                    "{} =>\n\tCALLS: {}\n\tURLS: {}",
-                    style(name).italic().magenta(),
-                    style(syscalls.join(" ")).bold(),
+                    "URLS: {}",
                     policy.allow_urls.into_iter().collect::<Vec<_>>().join(" ")
                 );
             } else {
