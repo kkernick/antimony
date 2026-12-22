@@ -3,5 +3,5 @@ description = "Give applications access to DNS"
 requires = ["network"]
 
 [ipc.network]
-connect = [53]
 bind = [0]
+connect = [53]

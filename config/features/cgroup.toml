@@ -1,6 +1,8 @@
 name = "CGroup"
 description = "Share the host CGroup"
-namespaces.shared = ["CGroup"]
+
+[namespaces]
+shared = ["CGroup"]
 
 [files.platform]
 ro = ["/sys/fs/cgroup"]

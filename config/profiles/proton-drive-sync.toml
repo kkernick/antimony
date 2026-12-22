@@ -4,7 +4,7 @@ features = ["https", "dns"]
 policy = "Enabled"
 
 [libraries]
-files = ["libsecret*", "libstdc++*"]
+files = ["libstdc++*", "libsecret*"]
 
 [configuration.run]
 arguments = ["start", "--no-daemon"]

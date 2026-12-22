@@ -1,6 +1,5 @@
 id = "opensnitch_ui"
 features = ["python", "qt6-sql", "kf6", "tray"]
-namespaces.shared = ["Pid"]
 
 [home]
 policy = "Enabled"
@@ -8,3 +7,6 @@ policy = "Enabled"
 [files.platform]
 rw = ["/tmp"]
 ro = ["/etc/services"]
+
+[namespaces]
+shared = ["Pid"]
