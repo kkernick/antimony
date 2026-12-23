@@ -14,7 +14,7 @@
 
 use antimony::{
     fab::lib::mount_roots,
-    shared::{self, create_parent, env::HOME_PATH, stream::receive_fd, syscalls},
+    shared::{self, create_parent, env::HOME_PATH, seccomp::get_num, stream::receive_fd},
 };
 use anyhow::{Result, anyhow};
 use clap::{Parser, Subcommand, ValueEnum, ValueHint};
@@ -493,7 +493,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
     let monitor_path = PathBuf::from(cli.instance).join("monitor");
     create_parent(monitor_path.as_path())?;
     let listener = UnixListener::bind(&monitor_path)?;
-    let linkat = syscalls::get_num("linkat").unwrap();
+    let linkat = get_num("linkat").unwrap();
 
     loop {
         if let Some((fd, name)) = receive_fd(&listener)? {

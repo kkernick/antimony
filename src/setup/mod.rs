@@ -6,7 +6,7 @@ mod files;
 mod home;
 mod ipc;
 mod post;
-mod syscalls;
+mod seccomp;
 
 use crate::{
     fab::{POOL, lib::ROOTS},
@@ -14,7 +14,7 @@ use crate::{
         Set, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
         find::{DirType, recursive_crawl},
-        landlock::{LandlockPolicy, RW, update_policy},
+        landlock::{LandlockPolicy, RW},
         profile::Profile,
         remove_directory,
         store::mem,
@@ -241,10 +241,7 @@ pub fn setup<'a>(
         ]);
     }
 
-    let (policy, cached) = if landlock::abi().is_ok()
-        && profile.landlock.unwrap_or(true)
-        && Path::new(&utility("landlock")).exists()
-    {
+    let (policy, cached) = if landlock::abi().is_ok() && profile.landlock.unwrap_or(true) {
         let out = sys_dir.join("ll.policy");
         if out.exists() {
             (None, true)
@@ -254,20 +251,19 @@ pub fn setup<'a>(
 
             // This rule is necessary, but not as permissive as it seems, since most sandboxes are in a
             // separate PID namespace.
-            update_policy("/proc", &mut policy, *RW);
+            policy.update("/proc", *RW);
 
             // We need to be able to traverse paths.
-            update_policy("/", &mut policy, Filesystem::ReadDir);
+            policy.update("/", Filesystem::ReadDir);
 
-            update_policy(
+            policy.update(
                 "/dev",
-                &mut policy,
                 Filesystem::ReadDir
                     | Filesystem::ReadFile
                     | Filesystem::Ioctl
                     | Filesystem::WriteFile,
             );
-            update_policy("/tmp", &mut policy, *RW);
+            policy.update("/tmp", *RW);
             (Some(policy), false)
         }
 
@@ -311,7 +307,7 @@ pub fn setup<'a>(
 
     // The packet-reader thread holds its own copy of the flag, so we only need to
     // keep the Arc around to flip it once the sandbox has exited.
-    timer!("::syscalls", syscalls::setup(&mut a))?;
+    timer!("::syscalls", seccomp::setup(&mut a))?;
 
     // If we're dry-running, and are running under a single profile, flush as
     // soon as possible--as then we don't waste time waiting for the writing

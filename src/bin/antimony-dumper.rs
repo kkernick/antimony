@@ -14,8 +14,8 @@ use antimony::{
     fab::bin::in_bin,
     shared::{
         self, ThreadMap, create_path,
+        seccomp::{Notifier, get_num},
         stream::receive_fd,
-        syscalls::{self, Notifier, get_num},
         utility,
         which::AntimonyWhich,
     },
@@ -167,7 +167,7 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                         && let Ok(paths) = collect_paths(pid, &args)
                         && !paths.is_empty()
                     {
-                        if call == syscalls::get_num("execve").unwrap() && !in_bin(&paths[0]) {
+                        if call == get_num("execve").unwrap() && !in_bin(&paths[0]) {
                             println!("{}", paths[0]);
                             term.store(true, Ordering::Relaxed);
                             let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
@@ -194,9 +194,8 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     resp.flags = 1;
 
                     // Ignore SECCOMP.
-                    if ((call == syscalls::get_num("prctl").unwrap()
-                        && args[0] == PR_SET_SECCOMP as u64)
-                        || call == syscalls::get_num("seccomp").unwrap())
+                    if ((call == get_num("prctl").unwrap() && args[0] == PR_SET_SECCOMP as u64)
+                        || call == get_num("seccomp").unwrap())
                         && args[2] != 0
                     {
                         resp.flags = 0;

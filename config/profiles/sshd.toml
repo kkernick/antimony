@@ -18,7 +18,6 @@ notes = """
      ports so multiple configurations can be up simultaneously!
 """
 features = ["passwd", "network"]
-seccomp = "Disabled"
 binaries = ["sh"]
 arguments = ["-D"]
 

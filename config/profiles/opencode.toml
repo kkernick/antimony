@@ -1,5 +1,4 @@
 features = ["bin", "network"]
-seccomp = "Disabled"
 
 [home]
 policy = "Enabled"

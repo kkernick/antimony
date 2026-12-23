@@ -7,8 +7,8 @@ use crate::{
         Set,
         find::DirMap,
         landlock::{RO, RW, RX, WX},
+        seccomp::SeccompPolicy,
         store::{CACHE_STORE, Object, SYSTEM_STORE, USER_STORE},
-        syscalls,
     },
 };
 use anyhow::Result;
@@ -122,7 +122,7 @@ impl Args {
             );
         } else if matches!(object, Object::Seccomp) {
             if let Some(name) = self.name {
-                let policy = syscalls::SeccompPolicy::load(&name);
+                let policy = SeccompPolicy::load(&name);
 
                 println!("{}", style("\n=== Binaries ===").bold());
                 for (binary, syscalls) in policy.binaries {
@@ -150,7 +150,7 @@ impl Args {
                 println!("{}", style("\n=== Profiles ===").bold());
                 if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
                     for profile in profiles {
-                        let policy = syscalls::SeccompPolicy::load(&profile);
+                        let policy = SeccompPolicy::load(&profile);
 
                         println!("{}:", style(profile).italic().magenta());
                         println!("\tBinaries:");
@@ -172,7 +172,7 @@ impl Args {
                 println!("{}", style("\n=== Binaries ===").bold());
                 if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
                     for profile in profiles {
-                        let policy = syscalls::SeccompPolicy::load(&profile);
+                        let policy = SeccompPolicy::load(&profile);
                         for (path, calls) in policy.binaries {
                             let mut syscalls: Vec<_> = calls
                                 .into_iter()

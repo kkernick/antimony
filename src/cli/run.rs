@@ -12,7 +12,7 @@ use crate::{
             home::{HomeLockPolicy, HomePolicy},
             ipc::Portal::{self, Documents, FileChooser},
             ns::Namespace,
-            seccomp::SeccompPolicy,
+            seccomp::Policy,
         },
         store::{self, mem},
         utility,
@@ -107,7 +107,15 @@ pub struct Args {
 
     /// Override the seccomp policy
     #[arg(long, env = "AT_SECCOMP")]
-    pub seccomp: Option<SeccompPolicy>,
+    pub seccomp: Option<Policy>,
+
+    /// SECCOMP allow rules
+    #[arg(long, alias = "seccomp-allow", value_delimiter = ' ', num_args = 1..)]
+    pub seccomp_allowed: Option<Vec<String>>,
+
+    /// SECCOMP deny rules
+    #[arg(long, alias = "seccomp-deny", value_delimiter = ' ', num_args = 1..)]
+    pub seccomp_denied: Option<Vec<String>>,
 
     /// Add portals
     #[arg(long, alias = "portal", value_delimiter = ' ', num_args = 1..)]
@@ -167,7 +175,7 @@ pub struct Args {
 
     /// Use SECCOMP to monitor the network
     #[arg(long)]
-    pub network: Option<SeccompPolicy>,
+    pub network: Option<Policy>,
 
     #[arg(long, value_delimiter = ' ', num_args = 1..)]
     pub allowed_domains: Option<Vec<String>>,
@@ -356,15 +364,16 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
             let policy_string = bitcode::serialize(&policy)?;
             as_effective!(fs::write(&landlock_path, policy_string))?;
         }
-        let utility = utility("landlock");
         #[rustfmt::skip]
         info.handle.args_i([
             "--ro-bind", &landlock_path.to_string_lossy(), "/landlock.policy",
             "--setenv", "LANDLOCK_POLICY", "/landlock.policy",
-            "--ro-bind", &utility, &utility,
-            &utility
         ]);
     }
+
+    let reaper = utility("reaper");
+    info.handle
+        .args_i(["--ro-bind", &reaper, "/usr/bin/reaper", "/usr/bin/reaper"]);
 
     let add_regular = if let Some(sandbox_args) = &info.profile.sandbox_args {
         let mut add = true;

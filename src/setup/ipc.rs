@@ -7,11 +7,11 @@ use crate::{
         get_libraries,
         lib::{mount_roots, write_sof},
     },
-    setup::syscalls,
+    setup::seccomp,
     shared::{
-        Set, create_parent, create_path,
+        create_parent, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
-        landlock::{LandlockPolicy, RW, update_policy},
+        landlock::{LandlockPolicy, RW},
         profile::{Profile, ipc::Portal, ns::Namespace},
         utility,
         which::{AntimonyWhich, which},
@@ -55,8 +55,8 @@ pub fn run(
         .ipc
         .as_ref()
         .is_some_and(|ipc| ipc.harden.unwrap_or_default());
-    let landlock = harden && landlock::abi().is_ok() && Path::new(&utility("landlock")).exists();
-    let utility = utility("landlock");
+    let landlock = harden && landlock::abi().is_ok();
+    let reaper = utility("reaper");
 
     create_path(proxy.as_path())?;
     create_path(app_dir.as_path())?;
@@ -70,9 +70,7 @@ pub fn run(
     // paranoia is below.
     if harden && as_effective!({ create_path(sof.as_path()) })? {
         let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
-        if landlock {
-            libraries.extend(get_libraries(&utility)?);
-        }
+        libraries.extend(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;
     }
 
@@ -83,6 +81,7 @@ pub fn run(
     .error(StreamMode::Log(log::Level::Warn))
     .mode(user::Mode::Real).args([
         "--new-session",
+        "--as-pid-1",
         "--ro-bind", path, "/usr/bin/xdg-dbus-proxy",
         "--clearenv",
         "--disable-userns",
@@ -98,6 +97,7 @@ pub fn run(
         "--ro-bind-try", "/etc/ld.so.conf", "/etc/ld.so.conf",
         "--ro-bind-try", "/etc/ld.so.cache",  "/etc/ld.so.cache",
         "--ro-bind-try", "/etc/ld.so.conf.d", "/etc/ld.so.conf.d",
+        "--ro-bind", &reaper, "/usr/bin/reaper"
     ]);
 
     if harden {
@@ -114,23 +114,21 @@ pub fn run(
         if !landlock_path.exists() {
             let mut policy = LandlockPolicy::default();
 
-            update_policy("/", &mut policy, Filesystem::ReadDir | Filesystem::ReadFile);
+            policy.update("/", Filesystem::ReadDir | Filesystem::ReadFile);
 
             for lib in ["/usr/lib", "/usr/lib64", "/lib", "/lib64"] {
-                update_policy(
+                policy.update(
                     lib,
-                    &mut policy,
                     Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Execute,
                 );
             }
 
             for bin in BINARY_ROOTS.iter() {
-                update_policy(bin, &mut policy, Filesystem::ReadFile | Filesystem::Execute);
+                policy.update(bin, Filesystem::ReadFile | Filesystem::Execute);
             }
 
-            update_policy(
+            policy.update(
                 runtime.as_ref(),
-                &mut policy,
                 Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Unix,
             );
 
@@ -142,21 +140,16 @@ pub fn run(
 
         #[rustfmt::skip]
         post.extend([
-            "--ro-bind", &landlock_path.to_string_lossy(), "/landlock.toml",
-            "--setenv", "LANDLOCK_POLICY", "/landlock.toml",
-            "--ro-bind", &utility, &utility,
-            &utility, "/usr/bin/xdg-dbus-proxy"
+            "--ro-bind", &landlock_path.to_string_lossy(), "/landlock.policy",
+            "--setenv", "LANDLOCK_POLICY", "/landlock.policy",
             ].into_iter().map(String::from));
-    } else {
-        post.extend(
-            ["--", "/usr/bin/xdg-dbus-proxy"]
-                .into_iter()
-                .map(String::from),
-        );
     }
 
     post.extend(
         [
+            "--",
+            "/usr/bin/reaper",
+            "/usr/bin/xdg-dbus-proxy",
             SESSION_BUS.as_str(),
             &app_dir.join("bus").to_string_lossy(),
             "--filter",
@@ -243,7 +236,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         && let Some(policy) = &mut args.policy
     {
         for sock in sockets {
-            update_policy(sock, policy, Filesystem::MakeSock | Filesystem::Unix);
+            policy.update(sock, Filesystem::MakeSock | Filesystem::Unix);
         }
     }
 
@@ -330,7 +323,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         ]);
 
         if let Some(policy) = &mut args.policy {
-            update_policy(runtime, policy, permissions);
+            policy.update(runtime, permissions);
         }
     }
 
@@ -342,7 +335,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             "/var/run/dbus/system_bus_socket",
         ]);
         if let Some(policy) = &mut args.policy {
-            update_policy("/var/run/dbus", policy, permissions);
+            policy.update("/var/run/dbus", permissions);
         }
     }
 
@@ -409,7 +402,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         ]);
 
         if let Some(policy) = &mut args.policy {
-            update_policy(RUNTIME_STR.as_str(), policy, permissions);
+            policy.update(RUNTIME_STR.as_str(), permissions);
         }
 
     // Or mediate via the proxy if the proxy is actually needed.
@@ -417,9 +410,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         let (proxy, post) = timer!("::proxy_run", run(&args.profile, args.instance, &info, id,))?;
 
         if !args.run.dry {
-            if ipc.harden.unwrap_or_default()
-                && let Some(policy) = args.profile.seccomp
-            {
+            if ipc.harden.unwrap_or_default() && args.profile.seccomp.is_some() {
                 let network = ipc.network.as_ref().map_or((None, None, None), |network| {
                     (
                         network.monitor,
@@ -428,12 +419,13 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                     )
                 });
 
-                syscalls::install_filter(
+                seccomp::install_filter(
                     "xdg-dbus-proxy",
                     &None,
                     args.instance,
-                    Some(policy),
-                    &Set::default(),
+                    &args.sys_dir,
+                    &mut args.profile.seccomp,
+                    &None,
                     &proxy,
                     &args.handle,
                     false,
@@ -459,7 +451,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         ]);
 
         if let Some(policy) = &mut args.policy {
-            update_policy(runtime, policy, permissions);
+            policy.update(runtime, permissions);
         }
 
     // If no user or system bus, block IPC

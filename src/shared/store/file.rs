@@ -95,7 +95,6 @@ impl super::BackingStore for Store {
     fn dump(&self, name: &str, object: Object, content: &[u8]) -> Result<(), super::Error> {
         as_effective!(Result<(), super::Error>, {
             let path = self.path(name, object);
-            log::trace!("Dumping to {}", path.display());
             create_parent(path.as_path())?;
             File::create(path)?.write_all(content)?;
             Ok(())

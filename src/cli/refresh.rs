@@ -10,13 +10,11 @@ use crate::{
         profile::{self, Profile},
         remove_directory,
         store::{self, Object, mem},
-        syscalls,
     },
 };
 use anyhow::Result;
 use clap::ValueHint;
 use console::{Term, style};
-use log::info;
 use std::fs;
 use user::as_effective;
 
@@ -34,11 +32,6 @@ pub struct Args {
     /// Delete the entire Cache directory. Will break any instance currently running!
     #[arg(long)]
     pub hard: bool,
-
-    /// Refresh the SECCOMP database by removing nonexistent binaries and optimizing.
-    /// Overrides PROFILE, --hard and --dry
-    #[arg(long)]
-    pub clean_seccomp: bool,
 
     /// Run arguments
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -73,15 +66,6 @@ impl Args {
     }
 
     pub fn run(self) -> Result<()> {
-        if self.clean_seccomp {
-            as_effective!({
-                syscalls::clean()?;
-                info!("Cleaned!");
-                Ok::<(), anyhow::Error>(())
-            })?;
-            return Ok(());
-        }
-
         if self.hard {
             as_effective!(Result<()>, {
                 for cache in fs::read_dir(CACHE_DIR.as_path())? {

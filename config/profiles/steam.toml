@@ -1,7 +1,6 @@
 landlock = false
 features = ["xorg", "vulkan", "https", "bin", "wayland", "themes", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray"]
 conflicts = ["hardened_malloc"]
-seccomp = "Disabled"
 
 [home]
 policy = "Enabled"

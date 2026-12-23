@@ -1,6 +1,7 @@
 //! Note the bulk of SECCOMP logic is in shared. This just attaches the Filter to a process.
 
 use std::{
+    path::Path,
     sync::{Arc, atomic::AtomicBool},
     thread::{self, JoinHandle},
 };
@@ -8,8 +9,8 @@ use std::{
 use crate::shared::{
     Set,
     env::{DATA_HOME, SESSION_BUS},
-    profile::seccomp::SeccompPolicy,
-    syscalls, utility,
+    profile::seccomp::{Policy, Seccomp},
+    seccomp, utility,
 };
 use anyhow::Result;
 use caps::Capability;
@@ -23,21 +24,22 @@ pub fn install_filter(
     name: &str,
     config: &Option<String>,
     instance: &Temp,
-    policy: Option<SeccompPolicy>,
-    binaries: &Set<String>,
+    sys_dir: &Path,
+    seccomp: &mut Option<Seccomp>,
+    binaries: &Option<Set<String>>,
     main: &Spawner,
     monitor_parent: &Spawner,
     lockdown: bool,
-    network: (
-        Option<SeccompPolicy>,
-        Option<Vec<String>>,
-        Option<Vec<String>>,
-    ),
+    network: (Option<Policy>, Option<Vec<String>>, Option<Vec<String>>),
     monitor: &mut Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 ) -> Result<()> {
+    let policy = seccomp
+        .as_ref()
+        .map_or_else(|| Policy::Disabled, |s| s.policy.unwrap_or_default());
+
     // Get our syscalls for this process.
-    if let Some((filter, fd, audit)) = syscalls::new(
-        name, config, instance, policy, binaries, lockdown, network.0,
+    if let Some((filter, fd, audit)) = seccomp::new(
+        name, config, main, instance, sys_dir, seccomp, binaries, lockdown, network.0,
     )? {
         // Attach it.
         main.seccomp_i(filter);
@@ -50,10 +52,7 @@ pub fn install_filter(
 
         // If nobody has started a monitor yet, and we need one, attach it to the monitor_parent.
         if monitor_parent.get_associate("monitor").is_none()
-            && matches!(
-                policy,
-                Some(SeccompPolicy::Permissive | SeccompPolicy::Notifying)
-            )
+            && matches!(policy, Policy::Notifying | Policy::Permissive)
             || network.0.is_some()
         {
             if lockdown {
@@ -82,16 +81,15 @@ pub fn install_filter(
                 .cap(Capability::CAP_SYS_PTRACE)
                 .mode(user::Mode::Real);
 
-            if let Some(mode) = policy {
-                handle.args_i(["--mode", &format!("{mode}").to_lowercase()]);
-                if audit {
-                    handle.arg_i("--audit");
-                }
+            handle.args_i(["--mode", &format!("{policy}").to_lowercase()]);
+            if audit {
+                handle.arg_i("--audit");
             }
+
             if let Some(policy) = network.0 {
                 handle.args_i(["--network", &policy.to_string().to_lowercase()]);
 
-                let policy = syscalls::SeccompPolicy::load(name);
+                let policy = seccomp::SeccompPolicy::load(name);
                 let mut allowed = policy.allow_urls;
                 allowed.extend(network.1.unwrap_or_default());
                 for host in allowed {
@@ -112,7 +110,7 @@ pub fn install_filter(
             let term = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&term);
             let thread = thread::spawn(move || {
-                syscalls::packet_reader(r, flag);
+                seccomp::packet_reader(r, flag);
             });
 
             *monitor = Some((thread, term));
@@ -124,15 +122,14 @@ pub fn install_filter(
 // Install the filter, if we need it. Returns the packet-reader's termination
 // flag, or None if no reader was spawned.
 pub fn setup(args: &mut super::Args) -> Result<()> {
-    // SECCOMP uses the elf binaries populated by the binary fabricator.
-    let seccomp = args.profile.seccomp;
     let lockdown = args.profile.lockdown.unwrap_or(false);
+
     let network = if let Some(ipc) = &mut args.profile.ipc
         && let Some(network) = &mut ipc.network
     {
         // If we have explicit rules for filter, but no mode, enforce them.
         if (network.allowed.is_some() || network.denied.is_some()) && network.monitor.is_none() {
-            network.monitor = Some(SeccompPolicy::Enforcing);
+            network.monitor = Some(Policy::Enforcing);
         }
         (
             network.monitor,
@@ -143,16 +140,14 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         (None, None, None)
     };
 
-    if (seccomp.is_some() || network.0.is_some())
-        && !args.run.dry
-        && let Some(binaries) = &args.profile.binaries
-    {
+    if !args.run.dry {
         install_filter(
             &args.name,
             &args.config,
             args.instance,
-            seccomp,
-            binaries,
+            &args.sys_dir,
+            &mut args.profile.seccomp,
+            &args.profile.binaries,
             &args.handle,
             &args.handle,
             lockdown,
@@ -160,5 +155,6 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             &mut args.monitor,
         )?;
     }
+
     Ok(())
 }

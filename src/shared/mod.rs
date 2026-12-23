@@ -9,9 +9,9 @@ pub mod find;
 pub mod landlock;
 pub mod network;
 pub mod profile;
+pub mod seccomp;
 pub mod store;
 pub mod stream;
-pub mod syscalls;
 pub mod which;
 
 use crate::shared::{

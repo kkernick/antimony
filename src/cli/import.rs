@@ -6,7 +6,7 @@ use crate::shared::{
     privileged,
     profile::Profile,
     store::{self, Object},
-    syscalls::SeccompPolicy,
+    seccomp::SeccompPolicy,
 };
 use anyhow::{anyhow, bail};
 use clap::ValueHint;

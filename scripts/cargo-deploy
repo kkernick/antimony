@@ -26,7 +26,7 @@ fi
 
 sudo cp --remove-destination -v "$DIR/antimony" "/usr/bin/antimony"
 
-for UTIL in spawn monitor dumper open tracer lockdown notify landlock writer; do
+for UTIL in spawn monitor dumper open tracer lockdown notify reaper writer; do
     sudo cp --remove-destination -v "$DIR/antimony-$UTIL" "/usr/share/antimony/utilities/antimony-$UTIL"
 done
 

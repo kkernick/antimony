@@ -142,7 +142,7 @@ pub struct Profile {
     pub home: Option<home::Home>,
 
     /// The SECCOMP policy dictates whether to use SECCOMP to constrain the sandbox.
-    pub seccomp: Option<seccomp::SeccompPolicy>,
+    pub seccomp: Option<seccomp::Seccomp>,
 
     /// IPC communication through D-Bus mediated via xdg-dbus-proxy.
     pub ipc: Option<ipc::Ipc>,
@@ -206,7 +206,6 @@ impl Profile {
             dir: args.dir.take(),
             lockdown: args.lockdown.take(),
             landlock: args.landlock.take(),
-            seccomp: args.seccomp.take(),
             preserve_env: args.preserve_env.take(),
             ..Default::default()
         };
@@ -227,6 +226,7 @@ impl Profile {
         profile.ipc = ipc::Ipc::from_args(args);
         profile.home = home::Home::from_args(args);
         profile.namespaces = ns::Namespaces::from_args(args);
+        profile.seccomp = seccomp::Seccomp::from_args(args);
 
         if let Some(env) = args.envs.take() {
             let environment = profile.environment.get_or_insert_default();
@@ -379,20 +379,14 @@ impl Profile {
         if self.id.is_none() {
             self.id = profile.id;
         }
-
         if self.dir.is_none() {
             self.dir = profile.dir;
         }
-
         if self.lockdown.is_none() {
             self.lockdown = profile.lockdown;
         }
         if self.landlock.is_none() {
             self.landlock = profile.landlock;
-        }
-
-        if self.seccomp.is_none() {
-            self.seccomp = profile.seccomp;
         }
         if self.preserve_env.is_none() {
             self.preserve_env = profile.preserve_env;
@@ -443,6 +437,13 @@ impl Profile {
                 s_ns.merge(ns);
             } else {
                 self.namespaces = Some(ns);
+            }
+        }
+        if let Some(seccomp) = profile.seccomp {
+            if let Some(s_seccomp) = &mut self.seccomp {
+                s_seccomp.merge(seccomp);
+            } else {
+                self.seccomp = Some(seccomp);
             }
         }
 

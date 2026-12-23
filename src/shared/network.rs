@@ -8,7 +8,7 @@
     reason = "We don't support 32 bit addresses"
 )]
 
-use crate::shared::{Set, ThreadMap, ThreadSet, syscalls};
+use crate::shared::{Set, ThreadMap, ThreadSet, seccomp};
 use anyhow::{Result, anyhow, bail};
 use nix::{
     libc::{
@@ -93,13 +93,13 @@ impl NetworkCall {
         reason = "If your kernel doesn't support basic networking syscalls we cannot parse them."
     )]
     pub fn new(call: i32) -> Option<Self> {
-        if call == syscalls::get_num("connect").unwrap() {
+        if call == seccomp::get_num("connect").unwrap() {
             Some(Self::Connect)
-        } else if call == syscalls::get_num("sendto").unwrap() {
+        } else if call == seccomp::get_num("sendto").unwrap() {
             Some(Self::SendTo)
-        } else if call == syscalls::get_num("sendmsg").unwrap() {
+        } else if call == seccomp::get_num("sendmsg").unwrap() {
             Some(Self::SendMsg)
-        } else if call == syscalls::get_num("sendmmsg").unwrap() {
+        } else if call == seccomp::get_num("sendmmsg").unwrap() {
             Some(Self::SendMMsg)
         } else {
             None

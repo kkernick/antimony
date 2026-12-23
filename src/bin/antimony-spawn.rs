@@ -20,13 +20,12 @@
 //! it runs does, or if it is hit with SIGTERM or SIGINT.
 #![allow(unused_crate_dependencies)]
 
-use antimony::{cli, setup, shared::which::AntimonyWhich};
+use antimony::shared::which::AntimonyWhich;
 use anyhow::Result;
 use clap::{Parser, ValueHint};
 use nix::unistd::chdir;
 use spawn::Spawner;
 use std::{
-    borrow::Cow,
     env,
     os::fd::{FromRawFd, OwnedFd},
     path::Path,
@@ -66,7 +65,7 @@ pub struct Cli {
     #[arg(long, default_value_t = false)]
     pub no_network: bool,
 
-    /// Run in a new sandbox
+    /// No-op
     #[arg(long, default_value_t = false)]
     pub sandbox: bool,
 
@@ -78,7 +77,7 @@ pub struct Cli {
     #[arg(long, value_hint = ValueHint::AnyPath)]
     pub sandbox_expose_ro: Option<Vec<String>>,
 
-    /// Run in the current environment.
+    /// No-op.
     #[arg(long, default_value_t = false)]
     pub host: bool,
 
@@ -108,59 +107,19 @@ fn main() -> Result<()> {
         chdir(Path::new(&directory))?;
     }
 
-    let handle = if cli.sandbox {
-        // Construct the relevant arguments.
-        let mut args = cli::run::Args {
-            passthrough: cli.passthrough,
-            ro: cli.sandbox_expose_ro,
-            rw: cli.sandbox_expose,
-            envs: cli.env,
-            no_sof: true,
-            ..Default::default()
-        };
-
-        let info = setup::setup(Cow::Owned(cli.command), &mut args, false)?;
-
-        // Forward FDs.
-        if let Some(fds) = cli.forward_fd {
-            for fd in fds {
-                info.handle.fd_i(unsafe { OwnedFd::from_raw_fd(fd) });
-            }
+    let handle = Spawner::which::<AntimonyWhich>(cli.command)?;
+    if let Some(passthrough) = cli.passthrough {
+        handle.args_i(passthrough);
+    }
+    if let Some(fds) = cli.forward_fd {
+        for fd in fds {
+            handle.fd_i(unsafe { OwnedFd::from_raw_fd(fd) });
         }
+    }
+    if !cli.clear_env {
+        handle.preserve_env_i(true);
+    }
+    handle.spawn()?.wait()?;
 
-        // Preserve if want to
-        if !cli.clear_env {
-            info.handle.preserve_env_i(true);
-        }
-
-        // Give the sandbox's library
-        #[rustfmt::skip]
-        info.handle.args_i([
-            "--ro-bind", "/etc", "/etc",
-            "--ro-bind", "/usr/share", "/usr/share",
-        ]);
-
-        // Post and spawn.
-        info.handle.arg_i(info.profile.app_path(&info.name));
-        info.handle.args_i(info.post);
-        info.handle.spawn()?
-    } else {
-        // If --host, or no --sandbox, just spawn the command.
-        let handle = Spawner::which::<AntimonyWhich>(cli.command)?;
-        if let Some(passthrough) = cli.passthrough {
-            handle.args_i(passthrough);
-        }
-        if let Some(fds) = cli.forward_fd {
-            for fd in fds {
-                handle.fd_i(unsafe { OwnedFd::from_raw_fd(fd) });
-            }
-        }
-        if !cli.clear_env {
-            handle.preserve_env_i(true);
-        }
-        handle.spawn()?
-    };
-
-    handle.wait()?;
     Ok(())
 }

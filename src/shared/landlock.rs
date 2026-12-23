@@ -173,28 +173,24 @@ impl LandlockPolicy {
 
         Ok(ruleset)
     }
-}
 
-pub fn update_policy(
-    path: impl Into<PathBuf>,
-    policy: &mut LandlockPolicy,
-    permissions: Filesystem,
-) {
-    let path = path.into();
-    let dest = if path.is_file() {
-        path.parent()
-    } else {
-        Some(path.as_ref())
-    };
+    pub fn update(&mut self, path: impl Into<PathBuf>, permissions: Filesystem) {
+        let path = path.into();
+        let dest = if path.is_file() {
+            path.parent()
+        } else {
+            Some(path.as_ref())
+        };
 
-    if let Some(parent) = dest {
-        let dir = parent.to_string_lossy().into_owned();
-        let paths = policy.paths.get_or_insert_default();
-        paths
-            .entry(dir)
-            .and_modify(|p| {
-                p.bitor_assign(permissions);
-            })
-            .or_insert(permissions);
+        if let Some(parent) = dest {
+            let dir = parent.to_string_lossy().into_owned();
+            let paths = self.paths.get_or_insert_default();
+            paths
+                .entry(dir)
+                .and_modify(|p| {
+                    p.bitor_assign(permissions);
+                })
+                .or_insert(permissions);
+        }
     }
 }

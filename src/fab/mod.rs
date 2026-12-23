@@ -8,16 +8,9 @@ pub mod lib;
 pub mod ns;
 
 use crate::{
-    fab::lib::ROOTS,
-    shared::{
-        Set, ThreadMap,
-        cache::{self, CacheStatic},
-        env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME},
-        landlock::LandlockPolicy,
-        profile::Profile,
-        store::{CACHE_STORE, Object},
-    },
-    timer,
+    fab::lib::ROOTS, shared::{
+        Set, ThreadMap, cache::{self, CacheStatic}, env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME}, landlock::LandlockPolicy, profile::Profile, store::{CACHE_STORE, Object},
+    }, timer,
 };
 use anyhow::Result;
 use dashmap::DashMap;

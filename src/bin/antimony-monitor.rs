@@ -7,9 +7,9 @@
 use antimony::shared::{
     self, Map, Set, create_parent,
     network::{NetworkCall, RESOLVERS, host_allowed, learn_hostname, rdns},
-    profile::seccomp::SeccompPolicy as Policy,
+    profile::seccomp::Policy,
+    seccomp::{SeccompPolicy, get_num, send_packet},
     stream::receive_fd,
-    syscalls,
 };
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
@@ -51,18 +51,18 @@ use std::{
 
 /// The `prctl` syscall number
 #[allow(clippy::unwrap_used, reason = "We need the PRCTL syscall.")]
-static PRCTL: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("prctl").unwrap());
+static PRCTL: LazyLock<i32> = LazyLock::new(|| get_num("prctl").unwrap());
 
 /// The `seccomp` syscall number
 #[allow(
     clippy::unwrap_used,
     reason = "If you don't have SECCOMP you can't use the monitor."
 )]
-static SECCOMP: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("seccomp").unwrap());
+static SECCOMP: LazyLock<i32> = LazyLock::new(|| get_num("seccomp").unwrap());
 
 /// The `fchmod` syscall number
 #[allow(clippy::unwrap_used, reason = "We need the FCHMOD syscall.")]
-static FCHMOD: LazyLock<i32> = LazyLock::new(|| syscalls::get_num("fchmod").unwrap());
+static FCHMOD: LazyLock<i32> = LazyLock::new(|| get_num("fchmod").unwrap());
 
 #[derive(Parser, Default)]
 #[command(name = "Antimony-Monitor")]
@@ -212,13 +212,7 @@ pub fn audit_reader(
                             continue;
                         }
 
-                        syscalls::send_packet(
-                            profile.clone(),
-                            exe.clone(),
-                            Some(syscall),
-                            true,
-                            &db_fd,
-                        )?;
+                        send_packet(profile.clone(), exe.clone(), Some(syscall), true, &db_fd)?;
                         allow.entry(exe).or_default().insert(syscall);
                     }
                 }
@@ -329,12 +323,12 @@ pub fn network_notify(
         }
         "Never" => {
             blocked.insert(name.to_owned());
-            syscalls::send_packet(profile.to_owned(), name.to_owned(), None, false, db_fd)?;
+            send_packet(profile.to_owned(), name.to_owned(), None, false, db_fd)?;
             Verdict::Deny
         }
         wildcard if wildcard.starts_with('*') => {
             hosts.insert(wildcard.to_owned());
-            syscalls::send_packet(profile.to_owned(), wildcard.to_owned(), None, true, db_fd)?;
+            send_packet(profile.to_owned(), wildcard.to_owned(), None, true, db_fd)?;
             Verdict::Allow
         }
         _ => Verdict::Deny,
@@ -373,7 +367,7 @@ pub fn notify_reader(
         learn_hostname(host);
     }
 
-    let policy = syscalls::SeccompPolicy::load(&name);
+    let policy = SeccompPolicy::load(&name);
 
     // Allowed syscalls
     let mut allow_calls = Map::<_, Set<_>>::default();
@@ -481,13 +475,9 @@ pub fn notify_reader(
                                         Verdict::Save => {
                                             allowed.insert(qname.clone());
                                             learn_hostname(&qname);
-                                            if let Err(e) = syscalls::send_packet(
-                                                name.clone(),
-                                                qname,
-                                                None,
-                                                true,
-                                                &db_fd,
-                                            ) {
+                                            if let Err(e) =
+                                                send_packet(name.clone(), qname, None, true, &db_fd)
+                                            {
                                                 error!("Failed to save to DB: {e}");
                                             }
                                         }
@@ -562,13 +552,9 @@ pub fn notify_reader(
                                 Verdict::Save => {
                                     allowed.insert(qname.clone());
                                     learn_hostname(&qname);
-                                    if let Err(e) = syscalls::send_packet(
-                                        name.clone(),
-                                        qname,
-                                        None,
-                                        true,
-                                        &db_fd,
-                                    ) {
+                                    if let Err(e) =
+                                        send_packet(name.clone(), qname, None, true, &db_fd)
+                                    {
                                         error!("Failed to save to DB: {e}");
                                     }
                                 }
@@ -645,7 +631,7 @@ pub fn notify_reader(
                                     deny_calls.entry(path).or_default().insert(call);
                                 }
                                 Verdict::Save => {
-                                    if let Err(e) = syscalls::send_packet(
+                                    if let Err(e) = send_packet(
                                         name.clone(),
                                         path.clone(),
                                         Some(call),

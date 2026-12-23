@@ -4,31 +4,38 @@
 use crate::shared::{
     Map, Set, ThreadMap, create_parent,
     env::CACHE_DIR,
-    profile::seccomp::SeccompPolicy as Policy,
+    profile::seccomp::{Policy, Seccomp},
     store::{Object, USER_STORE},
 };
 use anyhow::Result;
 use inotify::{Inotify, WatchMask};
 use log::{debug, error, warn};
 use nix::{
-    errno,
-    libc::EPERM,
+    libc::{AF_ALG, AF_NETLINK, EPERM},
     poll::{PollFd, PollFlags, PollTimeout, poll},
     sys::socket::{self, ControlMessage, MsgFlags},
     unistd::{read, write},
 };
 use parking_lot::ReentrantMutex;
-use seccomp::{self, action::Action, attribute::Attribute, filter::Filter, syscall::Syscall};
+use seccomp::{
+    self,
+    action::Action,
+    attribute::Attribute,
+    compare::{self, ArgCmp, Compare},
+    filter::Filter,
+    syscall::Syscall,
+};
+use spawn::Spawner;
 use std::{
     borrow::Cow,
-    fs::File,
+    fs::{self, File},
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, IoSlice},
+    io::IoSlice,
     os::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::net::UnixStream,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
@@ -37,33 +44,7 @@ use std::{
     time::Duration,
 };
 use temp::Temp;
-use thiserror::Error;
 use user::as_effective;
-
-/// Errors relating to SECCOMP policy generation.
-#[derive(Debug, Error)]
-pub enum Error {
-    /// Errors from the `seccomp` crate.
-    #[error("SECCOMP Error: {0}")]
-    Syscall(#[from] seccomp::syscall::Error),
-
-    /// Errors from the `seccomp` crate.
-    #[error("Filter Error: {0}")]
-    #[allow(clippy::absolute_paths)]
-    Filter(#[from] seccomp::filter::Error),
-
-    /// Errors interfacing with the store.
-    #[error("Store Error: {0}")]
-    Store(#[from] crate::shared::store::Error),
-
-    /// Errors for IO.
-    #[error("I/O Error: {0}")]
-    Io(#[from] io::Error),
-
-    /// Misc Errnos.
-    #[error("System Error: {0}")]
-    Errno(#[from] errno::Errno),
-}
 
 /// A profile's SECCOMP policy
 #[derive(bitcode::Encode, bitcode::Decode, Default, Debug)]
@@ -95,7 +76,7 @@ impl SeccompPolicy {
     ///
     /// ## Errors
     /// If the document could not be written.
-    pub fn flush(&self, name: &str) -> Result<(), Error> {
+    pub fn flush(&self, name: &str) -> Result<()> {
         let bytes = bitcode::encode(self);
         USER_STORE.borrow().dump(name, Object::Seccomp, &bytes)?;
         Ok(())
@@ -412,45 +393,119 @@ pub fn get_calls(name: &str, p_binaries: &Set<String>, network: Option<Policy>) 
 #[allow(
     clippy::unwrap_used,
     clippy::missing_panics_doc,
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "If your kernel does not have the sendmsg syscall then you need to update your computer."
 )]
 pub fn new(
     name: &str,
     config: &Option<String>,
+    handle: &Spawner,
     instance: &Temp,
-    policy: Option<Policy>,
-    binaries: &Set<String>,
+    sys_dir: &Path,
+    seccomp: &mut Option<Seccomp>,
+    binaries: &Option<Set<String>>,
     lockdown: bool,
     network: Option<Policy>,
-) -> Result<Option<(Filter, Option<OwnedFd>, bool)>, Error> {
-    if let Some(policy) = policy {
-        let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
-            Cow::Owned(format!("{name}-{config}"))
-        });
+) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
+    let policy = seccomp
+        .as_ref()
+        .map_or_else(|| Policy::Disabled, |s| s.policy.unwrap_or_default());
 
-        let (mut syscalls, bwrap) = get_calls(&name, binaries, network);
-        let notify = policy == Policy::Permissive || policy == Policy::Notifying;
-        let mut filter = if notify {
-            Filter::new(Action::Notify)?
-        } else {
-            Filter::new(Action::Errno(EPERM))?
-        };
+    let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
+        Cow::Owned(format!("{name}-{config}"))
+    });
 
-        if notify || network.is_some() {
-            filter.set_notifier(Notifier::new(
-                instance.full().join("monitor"),
-                name.into_owned(),
-            ));
+    let (mut syscalls, bwrap) = binaries
+        .as_ref()
+        .map_or_default(|binaries| get_calls(&name, binaries, network));
+
+    let mut filter = match policy {
+        Policy::Disabled => Filter::new(Action::Allow),
+        Policy::Permissive | Policy::Notifying => Filter::new(Action::Notify),
+        Policy::Enforcing => Filter::new(Action::Errno(EPERM)),
+    }?;
+
+    let notify = matches!(filter.default_action(), Action::Notify);
+    let allow = matches!(policy, Policy::Disabled);
+
+    if notify || network.is_some() {
+        filter.set_notifier(Notifier::new(
+            instance.full().join("monitor"),
+            name.into_owned(),
+        ));
+    }
+
+    filter.set_attribute(Attribute::ThreadSync(true))?;
+
+    // Bubblewrap already sets NoNewPrivileges anyways, so this is mostly redundant.
+    // Lockdown runs SetUID, so it necessarily needs new privileges.
+    if lockdown {
+        filter.set_attribute(Attribute::NoNewPrivileges(false))?;
+    }
+
+    let allowed = if let Some(seccomp) = &seccomp
+        && let Some(allowed) = &seccomp.allowed
+        && !allow
+    {
+        for allow in allowed {
+            from_string(allow, &mut filter, Action::Allow)?;
         }
+        allowed
+    } else {
+        &Set::default()
+    };
 
-        filter.set_attribute(Attribute::ThreadSync(true))?;
+    // The reaper filter is applied by the reaper, and includes rich rules/deny rules
+    // that should supersede the database set.
+    #[rustfmt::skip]
+    let mut reaper_filter =
+    [
+        // io_uring is historically buggy and opens nodes outside the sandbox.
+        // Use the io_uring feature if you need it
+        "io_uring_setup", "io_uring_enter", "io_uring_register",
 
-        // Bubblewrap already sets NoNewPrivileges anyways, so this is mostly redundant.
-        // Lockdown runs SetUID, so it necessarily needs new privileges.
-        if lockdown {
-            filter.set_attribute(Attribute::NoNewPrivileges(false))?;
+        // NFTables cause a lot of CVEs
+        &format!("socket {AF_NETLINK} _ 12"),
+
+        // Cypto socket has a lot of issues, too.
+        &format!("socket {AF_ALG}"),
+
+        // Keyrings persist across the sandbox.
+        // Use the keyctl feature if you need it
+        "keyctl", "add_key", "request_key",
+
+        // The sandbox should not be allowed to join another namespace.
+        "setns",
+
+        // Prevent accessing performance counters
+        "perf_event_open",
+
+        // Deny userfaultfd
+        "userfaultfd"
+        ].into_iter().map(String::from).filter(|r| !allowed.contains(r.as_str())).collect::<Set<_>>();
+
+    if let Some(seccomp) = seccomp.as_mut()
+        && let Some(denied) = seccomp.denied.take()
+    {
+        for deny in denied {
+            reaper_filter.insert(deny);
         }
+    }
 
+    let out = sys_dir.join("seccomp.filter");
+    if !out.exists() {
+        as_effective!(fs::write(&out, bitcode::encode(&reaper_filter)))?;
+    }
+    #[rustfmt::skip]
+    handle.args_i([
+        "--ro-bind", &out.to_string_lossy(), "/seccomp.filter",
+        "--setenv", "SECCOMP_FILTER", "/seccomp.filter",
+    ]);
+
+    let audit = if allow {
+        false
+    } else {
         for required in ["execve", "wait4", "exit"] {
             syscalls.insert(Syscall::from_name(required)?.get_number());
         }
@@ -459,80 +514,46 @@ pub fn new(
         for syscall in &syscalls {
             filter.add_rule(Action::Allow, Syscall::from_number(*syscall))?;
         }
+        audit
+    };
 
-        // If we are already default notifying, then stripping it from the syscall list
-        // is sufficient already; otherwise, add a notify rule.
-        if network.is_some() && !notify {
-            for syscall in NETWORK_CALLS {
-                filter.add_rule(Action::Notify, Syscall::from_name(syscall)?)?;
-            }
-        }
-
-        let fd = if policy == Policy::Enforcing && network.is_none() {
-            let mut s = DefaultHasher::new();
-            syscalls.hash(&mut s);
-            let hash = format!("{}", s.finish());
-
-            let bpf = CACHE_DIR.join(".seccomp").join(format!("{hash}.bpf"));
-            as_effective!(Result<_, Error>, {
-                create_parent(bpf.as_path())?;
-                Ok(Some(if let Ok(file) = File::open(&bpf) {
-                    file.into()
-                } else {
-                    filter.write(&bpf)?
-                }))
-            })?
-        } else {
-            None
-        };
-
-        for syscall in bwrap {
-            filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
-        }
-        Ok(Some((filter, fd, audit)))
-
-    // We need to always setup notify, since "Enforcing" and "Permitting"
-    // network calls still requires us to grab data in the notifier.
-    } else if network.is_some() {
-        let mut filter = Filter::new(Action::Allow)?;
-        filter.set_notifier(Notifier::new(
-            instance.full().join("monitor"),
-            name.to_owned(),
-        ));
-        filter.set_attribute(Attribute::ThreadSync(true))?;
+    // If we are already default notifying, then stripping it from the syscall list
+    // is sufficient already; otherwise, add a notify rule.
+    if network.is_some() && !notify {
         for syscall in NETWORK_CALLS {
             filter.add_rule(Action::Notify, Syscall::from_name(syscall)?)?;
         }
-        Ok(Some((filter, None, false)))
+    }
+
+    let fd = if policy == Policy::Enforcing && network.is_none() {
+        as_effective!(Result<_>, {
+            create_parent(CACHE_DIR.join(".seccomp").as_path())?;
+
+            // Content-address the cache by the compiled filter itself. Hashing only the
+            // allowed syscall numbers leaves stale entries behind when deny rules,
+            // default denies, or the policy change without altering that set.
+            let tmp = CACHE_DIR
+                .join(".seccomp")
+                .join(format!("{}.bpf.tmp", std::process::id()));
+            create_parent(tmp.as_path())?;
+            filter.write(&tmp)?;
+
+            let mut s = DefaultHasher::new();
+            std::fs::read(&tmp)?.hash(&mut s);
+            let hash = format!("{}", s.finish());
+
+            let bpf = CACHE_DIR.join(".seccomp").join(format!("{hash}.bpf"));
+            std::fs::rename(&tmp, &bpf)?;
+            Ok(Some(File::open(&bpf)?.into()))
+        })?
     } else {
-        Ok(None)
-    }
-}
+        None
+    };
 
-/// Garbage-collect the SECCOMP store
-///
-/// ## Errors
-/// If the store cannot be queried or modified.
-pub fn clean() -> Result<()> {
-    if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
-        for name in profiles {
-            if name == "xdg-dbus-proxy" {
-                continue;
-            }
-
-            if !crate::shared::store::SYSTEM_STORE
-                .borrow()
-                .exists(&name, Object::Profile)
-                && !crate::shared::store::USER_STORE
-                    .borrow()
-                    .exists(&name, Object::Profile)
-            {
-                println!("Removing missing profile: {name}");
-                USER_STORE.borrow().remove(&name, Object::Seccomp)?;
-            }
-        }
+    for syscall in bwrap {
+        filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
     }
-    Ok(())
+    Ok(Some((filter, fd, audit)))
 }
 
 /// Merge an imported SECCOMP policy into the store.
@@ -554,4 +575,46 @@ pub fn merge(policy: &SeccompPolicy, name: &str) -> Result<SeccompPolicy> {
     existing.deny_urls.extend(policy.deny_urls.iter().cloned());
     existing.flush(name)?;
     Ok(existing)
+}
+
+pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<()> {
+    // Try and split the string, and move past the syscall
+    if let Some((syscall, arguments)) = string.split_once(' ') {
+        let mut args = Vec::new();
+        for (i, a) in arguments.split(' ').enumerate() {
+            if let Ok(i) = u32::try_from(i) {
+                if a == "_" {
+                    continue;
+                }
+
+                let mut added = false;
+                for op in compare::COMPARES {
+                    // MaskedEqual uses mask~=value
+                    if matches!(op, Compare::MaskedEqual)
+                        && let Some((lhs, rhs)) = a.split_once(&op.to_string())
+                    {
+                        args.push(ArgCmp::masked_eq(i, lhs.parse()?, rhs.parse()?));
+                        added = true;
+                        break;
+
+                    // Others use ==value, >=value, etc
+                    } else if let Some(v) = a.strip_prefix(&op.to_string()) {
+                        args.push(ArgCmp::new(i, op, v.parse()?));
+                        added = true;
+                        break;
+                    }
+                }
+                if !added {
+                    args.push(ArgCmp::new(i, Compare::Equal, a.parse()?));
+                }
+            } else {
+                warn!("Rule contains too many arguments! Ignoring...");
+                return Ok(());
+            }
+        }
+        filter.add_rule_rich(action, Syscall::from_name(syscall)?, &args)?;
+    } else {
+        filter.add_rule(action, Syscall::from_name(string)?)?;
+    }
+    Ok(())
 }

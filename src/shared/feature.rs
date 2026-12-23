@@ -5,8 +5,7 @@ use super::profile::ipc::Ipc;
 use crate::shared::{
     Map, Set, edit, extend_option,
     profile::{
-        self, Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces,
-        seccomp::SeccompPolicy,
+        Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces, seccomp::Seccomp,
     },
     store::{self, Object},
     which::AntimonyWhich,
@@ -71,7 +70,7 @@ pub struct Feature {
     pub home: Option<home::Home>,
 
     /// The SECCOMP policy dictates whether to use SECCOMP to constrain the sandbox.
-    pub seccomp: Option<profile::seccomp::SeccompPolicy>,
+    pub seccomp: Option<Seccomp>,
 
     /// Explicitly specify whether to use landlock.
     pub landlock: Option<bool>,
@@ -458,11 +457,9 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         p_hooks.merge(hooks);
     }
 
-    if let Some(policy) = feature.seccomp.take()
-        && ((profile.seccomp.is_some() && policy == SeccompPolicy::Disabled)
-            || profile.seccomp.is_none())
-    {
-        profile.seccomp = Some(policy);
+    if let Some(seccomp) = feature.seccomp.take() {
+        let p_seccomp = profile.seccomp.get_or_insert_default();
+        p_seccomp.merge(seccomp);
     }
 
     if let Some(landlock) = feature.landlock.take()

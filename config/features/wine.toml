@@ -13,7 +13,6 @@ Therefore, the procedure for running something like Battle.Net (battle.toml), is
 caveat = "This feature requires vast permissions"
 requires = ["xorg", "fonts", "vulkan", "udev", "bin", "wayland", "dri", "locale", "ld", "machine-id"]
 conflicts = ["hardened_malloc"]
-seccomp = "Disabled"
 devices = ["/dev"]
 sandbox_args = ["wine"]
 

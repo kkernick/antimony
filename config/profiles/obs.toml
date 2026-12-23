@@ -1,6 +1,5 @@
 id = "com.obsproject.Studio"
 features = ["pipewire", "python", "sdl", "qt6", "vaapi", "tray"]
-seccomp = "Permissive"
 binaries = ["obs-ffmpeg-mux"]
 
 [home]

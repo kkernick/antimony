@@ -1,6 +1,6 @@
 use crate::{
     cli,
-    shared::{Set, extend_option, profile::seccomp::SeccompPolicy},
+    shared::{Set, extend_option, profile::seccomp::Policy},
 };
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use std::fmt;
 #[serde(deny_unknown_fields, default)]
 pub struct Network {
     /// Monitor network traffic and notify via SECCOMP
-    pub monitor: Option<SeccompPolicy>,
+    pub monitor: Option<Policy>,
 
     /// Permitted Domains
     pub allowed: Option<Vec<String>>,

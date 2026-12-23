@@ -4,7 +4,7 @@ use crate::{
     fab::{localize_path, resolve},
     shared::{
         Set, create_parent, direct_path,
-        landlock::{LandlockPolicy, update_policy},
+        landlock::LandlockPolicy,
         profile::{
             files::{FILE_MODES, FileMode},
             home::HomePolicy,
@@ -40,9 +40,8 @@ fn get_x(
     if let Some(policy) = policy
         && let Some(parent) = Path::new(dst).parent()
     {
-        update_policy(
+        policy.update(
             parent,
-            policy,
             Filesystem::Execute | Filesystem::ReadFile | Filesystem::ReadDir,
         );
     }

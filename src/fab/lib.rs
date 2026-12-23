@@ -8,7 +8,6 @@
 //! even more aggressively parallelized.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::landlock::update_policy;
 use crate::shared::store::{CACHE_STORE, Object};
 use crate::shared::{StaticHash, create_parent, create_path, utility};
 use crate::{
@@ -466,7 +465,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                         let sof_path = sof.join(dir.trim_prefix('/'));
                         as_effective!({ create_path(sof_path.as_path()) })?;
                     } else if !home && let Some(policy) = info.policy {
-                        update_policy(dir.as_str(), policy, allowed);
+                        policy.update(dir.as_str(), allowed);
                     }
 
                     info.handle
@@ -477,7 +476,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
     }
     if let Some(policy) = info.policy {
         for root in ROOTS.iter() {
-            update_policy(root.as_str(), policy, allowed);
+            policy.update(root.as_str(), allowed);
         }
     }
 
