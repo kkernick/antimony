@@ -1,0 +1,5 @@
+name = "socket"
+description = "Permit socket families blocked by the reaper filter"
+
+[seccomp]
+allowed = ["socket 16 _ 12", "socket 38", "socket 17", "socket 40"]

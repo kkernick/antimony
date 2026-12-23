@@ -43,23 +43,27 @@ pub fn which(path: &str) -> Result<&'static str, WhichError> {
     if let Some(resolved) = WHICH.get(path) {
         Ok(resolved)
     } else {
-        let resolved = if Path::new(path).exists()
-            && PATH.iter().any(|root| Path::new(path).starts_with(root))
+        let resolved = if let p = Path::new(path)
+            && p.exists()
         {
-            path.to_owned()
+            p.canonicalize()
+                .map_err(|_| WhichError::NotFound(path.to_owned()))?
         } else {
             PATH.iter()
                 .find_map(|root: &PathBuf| {
                     let candidate = root.join(path);
                     if candidate.exists() {
-                        Some(candidate.to_string_lossy().into_owned())
+                        Some(candidate)
                     } else {
                         None
                     }
                 })
                 .ok_or_else(|| WhichError::NotFound(path.to_owned()))?
         };
-        Ok(WHICH.insert(path.to_owned(), Cow::Owned(resolved)))
+        Ok(WHICH.insert(
+            path.to_owned(),
+            Cow::Owned(resolved.to_string_lossy().into_owned()),
+        ))
     }
 }
 

@@ -1,0 +1,8 @@
+name = "user-ns"
+description = "Allow the creation of nested user namespaces"
+
+[namespaces]
+permitted = ["User"]
+
+[seccomp]
+allowed = ["unshare"]

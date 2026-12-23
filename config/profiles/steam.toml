@@ -1,5 +1,5 @@
 landlock = false
-features = ["xorg", "vulkan", "https", "bin", "wayland", "themes", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray"]
+features = ["xorg", "vulkan", "https", "bin", "wayland", "themes", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray", "user-ns"]
 conflicts = ["hardened_malloc"]
 
 [home]
@@ -15,6 +15,3 @@ rw = ["/dev/shm"]
 [libraries]
 no_sof = true
 roots = ["/usr/lib32"]
-
-[namespaces]
-permitted = ["User"]

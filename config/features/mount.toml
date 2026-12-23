@@ -1,0 +1,9 @@
+name = "mount"
+description = "Permit mount syscalls"
+notes = """
+Mounting can expose host paths and devices. Landlock already confines filesystem
+access, but the reaper filter blocks mounting as defense in depth.
+"""
+
+[seccomp]
+allowed = ["mount", "umount2", "fsopen", "fsconfig", "fsmount", "move_mount", "open_tree", "mount_setattr"]

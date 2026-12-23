@@ -11,7 +11,7 @@ use anyhow::Result;
 use inotify::{Inotify, WatchMask};
 use log::{debug, error, warn};
 use nix::{
-    libc::{AF_ALG, AF_NETLINK, EPERM},
+    libc::EPERM,
     poll::{PollFd, PollFlags, PollTimeout, poll},
     sys::socket::{self, ControlMessage, MsgFlags},
     unistd::{read, write},
@@ -354,6 +354,75 @@ type PolicyPair = (Set<i32>, Set<i32>);
 /// Calls that need to be notifying when we're monitoring networking
 const NETWORK_CALLS: [&str; 3] = ["connect", "sendto", "sendmmsg"];
 
+/// Calls that are blocked by the second-level reaper filter.
+///
+/// Many of these syscalls already require privilege (`AF_PACKET` requires `NET_ADMIN`, kernel loading),
+/// or are already blocked by another layer (`mount` and `CLONE_*` are blocked by Landlock), but this
+/// provides a general layer of defense, and compensates for potential failure in any other layer.
+#[rustfmt::skip]
+const REAPER_CALLS: [&str; 49] = [
+    // io_uring is historically buggy and opens nodes outside the sandbox.
+    // Use the io_uring feature if you need it
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
+
+    // libaio is io_uring's legacy predecessor, with a similar history.
+    // Databases are its primary consumer, and they rarely run in the sandbox.
+    // Use the aio feature if you need it
+    "io_setup", "io_destroy", "io_submit", "io_getevents", "io_cancel", "io_pgetevents",
+
+    // Socket domains and netlink protocols. The socket feature allows all of these, but you
+    // can also selectively enable which ones you need.
+    "socket 16 _ 12",  // AF_NETLINK + NETLINK_NETFILTER: nftables has a long CVE history
+    "socket 38",       // AF_ALG: the crypto socket has had issues of its own
+    "socket 17",       // AF_PACKET: raw packet sniffing and crafting
+    "socket 40",       // AF_VSOCK: VM networking.
+
+    // Keyrings persist across the sandbox.
+    // Use the keyctl feature if you need it
+    "keyctl", "add_key", "request_key",
+
+    // SysV IPC segments persist across the sandbox when the IPC namespace is shared.
+    // Use the sysv feature if you need it
+    "shmget", "semget", "msgget",
+
+    // Mounting can expose host paths and devices. Landlock already blocks this.
+    // Use the mount feature if you need it
+    "mount", "umount2", "fsopen", "fsconfig", "fsmount", "move_mount", "open_tree", "mount_setattr",
+
+    // No new namespaces
+    // Use the user-ns feature if you need it for user-namespaces.
+    "unshare",
+
+    // The sandbox should not be allowed to join another namespace.
+    "setns",
+
+    // ptrace and friends read and write another process's memory.
+    "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd",
+
+    // Prevent accessing performance counters
+    "perf_event_open",
+
+    // Deny userfaultfd
+    "userfaultfd",
+
+    // eBPF verifier bugs are a recurring escape vector, and unprivileged BPF
+    // can be re-enabled from within a user namespace.
+    "bpf",
+
+    // Module loading, kexec, reboot, swap, accounting
+    "init_module", "finit_module", "delete_module",
+    "kexec_load", "kexec_file_load",
+    "reboot",
+    "swapon", "swapoff",
+    "acct",
+    "quotactl", "quotactl_fd",
+
+    // Reading the kernel log leaks kernel pointers (defeating KASLR), and
+    // personality(READ_IMPLIES_EXEC) weakens ASLR.
+    "syslog",
+    "personality",
+];
+
 /// Get all syscalls for the profile.
 #[must_use]
 pub fn get_calls(name: &str, p_binaries: &Set<String>, network: Option<Policy>) -> PolicyPair {
@@ -458,32 +527,11 @@ pub fn new(
 
     // The reaper filter is applied by the reaper, and includes rich rules/deny rules
     // that should supersede the database set.
-    #[rustfmt::skip]
-    let mut reaper_filter =
-    [
-        // io_uring is historically buggy and opens nodes outside the sandbox.
-        // Use the io_uring feature if you need it
-        "io_uring_setup", "io_uring_enter", "io_uring_register",
-
-        // NFTables cause a lot of CVEs
-        &format!("socket {AF_NETLINK} _ 12"),
-
-        // Cypto socket has a lot of issues, too.
-        &format!("socket {AF_ALG}"),
-
-        // Keyrings persist across the sandbox.
-        // Use the keyctl feature if you need it
-        "keyctl", "add_key", "request_key",
-
-        // The sandbox should not be allowed to join another namespace.
-        "setns",
-
-        // Prevent accessing performance counters
-        "perf_event_open",
-
-        // Deny userfaultfd
-        "userfaultfd"
-        ].into_iter().map(String::from).filter(|r| !allowed.contains(r.as_str())).collect::<Set<_>>();
+    let mut reaper_filter = REAPER_CALLS
+        .into_iter()
+        .filter(|&r| !allowed.contains(r))
+        .map(String::from)
+        .collect::<Set<_>>();
 
     if let Some(seccomp) = seccomp.as_mut()
         && let Some(denied) = seccomp.denied.take()

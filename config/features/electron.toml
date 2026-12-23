@@ -1,14 +1,11 @@
 name = "electron"
 description = "For Chromium/Electron applications"
-requires = ["qt6", "gtk3"]
+requires = ["qt6", "gtk3", "user-ns"]
 devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
 
 [home]
 lock = true
 lock_policy = "Abort"
-
-[namespaces]
-permitted = ["User"]
 
 [libraries]
 files = ["libnss*", "libsoftokn3*", "libsmime3*", "libfreeblpriv3*"]

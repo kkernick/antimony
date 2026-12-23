@@ -1,0 +1,6 @@
+name = "kernel-calls"
+description = "Permit kernel management syscalls (modules, kexec, reboot, swap, quotas)"
+notes = "These syscalls require capabilities the sandbox should never hold"
+
+[seccomp]
+allowed = ["init_module", "finit_module", "delete_module", "kexec_load", "kexec_file_load", "reboot", "swapon", "swapoff", "acct", "quotactl", "quotactl_fd"]

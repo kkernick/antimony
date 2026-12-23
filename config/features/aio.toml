@@ -1,0 +1,5 @@
+name = "aio"
+description = "Permit native asynchronous I/O (libaio)"
+
+[seccomp]
+allowed = ["io_setup", "io_destroy", "io_submit", "io_getevents", "io_cancel", "io_pgetevents"]

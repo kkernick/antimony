@@ -45,7 +45,9 @@ fn main() -> Result<()> {
         let set: Set<String> = bitcode::decode(&fs::read(filter)?)?;
         let mut filter = Filter::new(Action::Allow)?;
         for blocked in set {
-            at_seccomp::from_string(&blocked, &mut filter, Action::Errno(EPERM))?;
+            if let Err(e) = at_seccomp::from_string(&blocked, &mut filter, Action::Errno(EPERM)) {
+                eprintln!("Malformed SECCOMP rule {blocked}: {e}. Ignoring");
+            }
         }
         handle.seccomp_i(filter);
     }
