@@ -245,22 +245,23 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                         directories.entry(path.to_string()).or_insert(crawled)
                     };
 
-                    let listings = match filter {
+                    let mut matched = Set::default();
+                    match filter {
                         WildcardFilter::Files => {
-                            let mut combined =
-                                crawled.get(&DirType::File).cloned().unwrap_or_default();
-                            if let Some(links) = crawled.get(&DirType::Link) {
-                                combined.extend(links.iter().cloned());
+                            if let Some(files) = crawled.get(&DirType::File) {
+                                match_patterns(base, files, &mut matched);
                             }
-                            combined.sort_unstable();
-                            combined
+                            if let Some(links) = crawled.get(&DirType::Link) {
+                                match_patterns(base, links, &mut matched);
+                            }
                         }
                         WildcardFilter::Directories => {
-                            crawled.get(&DirType::Dir).cloned().unwrap_or_default()
+                            if let Some(dirs) = crawled.get(&DirType::Dir) {
+                                match_patterns(base, dirs, &mut matched);
+                            }
                         }
-                    };
+                    }
 
-                    let matched = match_patterns(base, &listings);
                     local.extend(matched);
                 }
             }
@@ -280,30 +281,31 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
 /// directories. Other wildcards are still supported, but they don't have anything
 /// better than plain exhaustive iteration.
 #[inline]
-fn match_patterns(base: &str, listings: &[String]) -> Set<String> {
-    // For exact finds (e.g libtest.so), or suffixed (i.e libtest*),
-    // we can use a faster binary search via partition_point.
-    if !base.contains('*') || base.ends_with('*') {
-        // Grab a prefix library if it exists.
-        let prefix = base.strip_suffix('*').unwrap_or(base);
+#[allow(clippy::arithmetic_side_effects)]
+fn match_patterns(base: &str, listings: &[String], out: &mut Set<String>) {
+    let (prefix, is_exact) = base.strip_suffix('*').map_or((base, true), |p| (p, false));
 
-        // Binary search to the left-most match.
-        let start = listings.partition_point(|s| basename(s) < prefix);
-
-        // Iterate until we reach a non-map to find all candidates.
-        let end = listings[start..]
-            .iter()
-            .position(|s| !basename(s).starts_with(prefix))
-            .map_or(Some(listings.len()), |pos| start.checked_add(pos));
-
-        end.map_or_default(|end| listings[start..end].iter().cloned().collect())
-
-    // Otherwise, just use our old method of ripping through everything.
-    } else {
-        listings
+    if prefix.contains('*') {
+        let hits: Set<String> = listings
             .par_iter()
             .filter(|name| match_wildcard(base, name))
             .cloned()
-            .collect()
+            .collect();
+        out.extend(hits);
+    } else {
+        let start = listings.partition_point(|s| basename(s) < prefix);
+        let candidates = &listings[start..];
+
+        if is_exact {
+            if let Some(hit) = candidates.first().filter(|s| basename(s) == prefix) {
+                out.insert(hit.clone());
+            }
+        } else {
+            let end = candidates
+                .iter()
+                .position(|s| !basename(s).starts_with(prefix))
+                .map_or(listings.len(), |pos| start + pos);
+            out.extend(listings[start..end].iter().cloned());
+        }
     }
 }

@@ -2,7 +2,16 @@
 
 SECCOMP is a technology provided by the Linux Kernel that allows for applications to voluntarily restrict the set of syscalls that they can perform, often done immediately proceeding an `exec` call to run another process in this restricted environment.
 
-Antimony provides an SELinux style permission system for managing SECCOMP: In *Permissive* mode, syscalls are logged to generate a profile for the application. In *Enforcing* mode, syscalls not in the profile's policy will be denied.
+Antimony provides two layers for SECCOMP: A rich ruleset with a default set of denials, and a SELinux style permission system operating on simple syscalls
+
+## External Filter
+
+The External Layer is applied by `antimony` itself, and governs the set of simple syscalls that should be permitted in the sandbox. There are two primary *policies* which can be configured in `seccomp.policy`:
+
+* In *Permissive* mode, syscalls are logged to generate a profile for the application. 
+* In *Enforcing* mode, syscalls not in the profile's policy will be denied.
+
+There is also a *Notifying* policy, which acts similarly to Permissive, but with unrecognized calls raising a userspace notification to prompt for an action.
 
 SECCOMP profiles have two important rules for the purposes of using it within Antimony:
 1. Filter’s are initially defined with a *Default* action. This action is applied for any syscall not explicitly outlined in the policy.
@@ -10,7 +19,7 @@ SECCOMP profiles have two important rules for the purposes of using it within An
 
 The difference between SECCOMP modes in Antimony lies entirely in the first rule: every syscall that has been logged by Antimony will be allowed in either mode. This will become important when initially creating a policy.
 
-## Permissive Mode
+### Permissive Mode
 
 ```mermaid
 stateDiagram-v2
@@ -55,7 +64,7 @@ The Monitor is exhaustive, and will collect every syscall used while running, bu
 3. Use the profile normally for a day or two. After the first invocation, the vast majority of syscalls will be logged, and subsequently permitted with Allow rather than be approved via the Monitor; performance loss incurred with be negligible.
 4. Switch the profile to Enforcing mode.
 
-### SECCOMP Layering
+#### SECCOMP Layering
 
 The Kernel allows SECCOMP filters to be stacked, but always in a way that ensures the most secure solution is taken. This manifests itself in two key rules for Antimony’s usage:
 1. If a process running underneath an existing SECCOMP Filter attempts to install a *more* restrictive Filter, the Kernel will replace the existing the filter entirely.
@@ -78,7 +87,7 @@ With the syscall now known by Antimony, the application on subsequent runs is fr
 > 
 > Another consideration is functionality. Chromium/Electron, for example, immediately call a bogus syscall (`fchmod(-1, 07777)`) After invoking the `seccomp` syscall to test that it worked—this is a paranoid test that Antimony has an explicit rule for. However, if your application is equally paranoid, it may panic upon finding a syscall that is supposed to be denied was instead granted, since Antimony merely logs and allows. In such a situation, you may want to consider turning of Antimony’s SECCOMP policy for the profile.
 
-## Enforcing Mode
+### Enforcing Mode
 
 ```mermaid
 stateDiagram-v2
@@ -102,7 +111,7 @@ While in *Enforcing* Mode, Antimony will load two filters:
 1. The Higher Level filter is applied to Bubblewrap, which includes all syscalls needed for it, and the Profile (As as filter can only be loaded if it is more restrictive). This provides a layer of defense in case of sandbox breach.
 2. The Lower Level filter is applied by Bubblewrap itself, as Antimony generates a BPF Filter identical to the High Level, sans Bubblewrap’s Syscalls.
 
-## Notify Mode
+### Notify Mode
 
 ```mermaid
 stateDiagram-v2
@@ -139,6 +148,77 @@ If no response is provided to the Notification, Antimony will permit the Syscall
 >*Notify* should be used in between *Permissive* and *Enforcing*, where the majority of the Syscalls have already been stored in the former mode. Running a profile in *Notify* mode without any existing filter will send a torrent of notifications, often enough that the Desktop Environment may impose a cooldown.
 
 
-## Networking
+## Internal Filter
 
-See [IPC](./IPC.md)
+The Internal Filter is a rich ruleset that denies certain problematic syscalls, such as `io_uring`, and dangerous configurations, like `socket` with NFTables or the Kernel Crypto. The default denylist encompasses syscalls that most programs typically do not use, and which have a history of abuse/privilege. As of 7.0.0, this list is defined as:
+
+```rust
+const REAPER_CALLS: [&str; 49] = [
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
+    "io_setup", "io_destroy", "io_submit", "io_getevents", "io_cancel", "io_pgetevents",
+    "socket 16 _ 12",  
+    "socket 38",      
+    "socket 17",       
+    "socket 40",      
+    "keyctl", "add_key", "request_key",
+    "shmget", "semget", "msgget",
+    "mount", "umount2", "fsopen", "fsconfig", "fsmount", "move_mount", "open_tree", "mount_setattr",
+    "unshare",
+    "setns",
+    "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd",
+    "perf_event_open",
+    "userfaultfd",
+    "bpf",
+    "init_module", "finit_module", "delete_module",
+    "kexec_load", "kexec_file_load",
+    "reboot",
+    "swapon", "swapoff",
+    "acct",
+    "quotactl", "quotactl_fd",
+    "syslog",
+    "personality",
+];
+```
+
+You can disable this internal filter via `seccomp.no_internal=true`, though this list has been curated to try and avoid incompatibility. Many of these syscall categories can be brought back via dedicated features, such as:
+* `io_uring` restores the `io_uring_*` calls.
+* `socket` restores all `socket` calls
+* `keyctl` restores `keyctl` and `*_key` calls.
+
+For more control on this list, see the below section on Static Permissions
+
+## Static Permissions for SECCOMP
+
+Both the Internal and External Filter largely operate without explicit configuration: the Internal filter is hard-coded, and the External filter is dynamically generated at runtime. However, there may be times where adding your own rules would be useful, both in adding `allowed` rules that override the Internal List, and adding `denied` rules that further constrain the sandbox. This can be done via the aptly named `seccomp.allowed` and `seccomp.denied` lists, though it can be slightly confusing and requires further explanation for its inner workings.
+
+Firstly, it should be noted that the two filters operate on entirely opposite principles:
+1. The Internal Filter is a *denylist*. Its default action is *Allow*, and its rules resolve to `EPERM`. When you add a rule to `seccomp.denied`, it is being added to this list.
+2. The External Filter is an *allowlist*. Its default action either consults the user or database (*Notifying* and *Permissive* respectively), or denial outright (*Enforcing*'s default action is `EPERM`).
+
+There are also some subtle rules about SECCOMP rules, particularly around layering and the aforementioned default action:
+1. When multiple filters are installed, a syscall is evaluted for each, and the *most restrictive* rule is applied. This means, if your database permits `socket` across the board, but the internal filter denies `socket 40`, then calling `socket 0` will be allowed by the external filter, but `socket 40` will be denied by the internal filter.
+2. You are not allowed to define a rule for a filter that applies the default action. This presents a challenge in both allowing and denying certain syscalls, especially when the default action changes. For example, in *Enforcing*, with a default action of `EPERM` all `blocked` rules would be refused unless we changed the action.
+3. SECCOMP rules targeting the same syscall, but with different rules, don't behave the same as when defined in separate filters (i.e most-restrictive applied). If your database permits `socket` across the board (As it doesn't support any further granularity), but the default blocklist rule of `socket 40` were also added, it's not obvious which rule gets used, and--importantly--it often *allows it*. 
+
+For these reasons, the allow/blocklist are applied to different filters:
+* `seccomp.blocked` is applied to the Internal Filter. This ensures the `EPERM` rule will always apply, regardless of `seccomp.monitor` (Since the internal filter installs with a default Allow rule).
+* `seccomp.allowed` is:
+	* Applied to the External Filter *only if* `seccomp.monitor` is defined and not `Policy::Disabled` (As the lack of a filter is equivalent to a ruleset allowing everything)
+	* Used in logical abjunction against the internal list; if a rule exists in the allowlist, it is removed from the internal list. This is used equivalently to remove a rule from the internal denylist by adding it to the static allowlist (e.g the `io_uring` feature adds the `io_uring_*` syscalls to the allowlist, thus removing them from the internal list).
+
+### Rule Composition
+
+Rules in the allow/deny list in `seccomp` can be both simple or rich. The syntax is `syscall arg1 arg2 arg3 ...`. For each arg:
+1. The value must be an *integer*, with an optional comparison prefix (defaults to equality), this includes:
+	* `==`: Equality. i.e `==0` matches if the argument is zero. You can omit the comparison operator for equality (e.g `socket 48`)
+	* `>`, `>=`, `<`, `<=`, `!=`: Basic boolean logic (e.g `<3`)
+	
+2. You can omit the argument with `_`. For example, if your rule only concerns itself with the *second* argument, you can express it as `syscall _ condition`, such as `socket 16 _ 12`.
+
+>[!info]
+>SECCOMP only applies to numbers. Syscalls like `execve` evaluate the *raw pointer*, (e.g `execve("/usr/bin/bash")`) would require the *pointer address* to the string, which--because of ASLR--is not something that can be expressed in SECCOMP.
+
+
+
+
+
