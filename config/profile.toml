@@ -68,21 +68,35 @@
 
 # # SECCOMP is a security mechanism provided by the Linux Kernel that can restrict system calls (Like read,exec)
 # Antimony uses SECCOMP as a means of further constraining the sandbox.
+# [seccomp]
+#
+# Disable the external filter
+# policy = "Disabled"
 #
 # In Permissive Mode, the sandbox runs under a logging filter and with a companion binary: antimony-monitor. The
 # monitor will collect syscall information and store them in the SECCOMP Database. The first time you run
 # the application in Permissive mode, you may notice a performance drop, but subsequent uses will be faster;
 # additionally, filter generation is cumulative, so you can keep the profile in Permissive mode for a day or
 # so, ensuring you cover all use-cases, then switch it to Enforcing.
-# seccomp = "Permissive"
+# policy = "Permissive"
 #
 # In Enforcing Mode, Antimony will kill the entire sandbox when any program within it attempts to use a system call
 # not specified in the SECCOMP profile. There is virtually zero overhead to use this setting.
-# seccomp = "Enforcing"
+# policy = "Enforcing"
 #
 # In Notifying Mode, the sandbox runs under a monitor that prompts the user via the Notification Portal for each
 # unrecognized syscall. It has similar implications to Permissive.
-# seccomp = "Notifying"
+# policy = "Notifying"
+#
+# Control the internal filter. It would be better to exempt the needed syscalls in allowed/via features. This should
+# only be used as either a last restort, or where SECCOMP cannot be used in any capacity.
+# no_internal = false
+#
+# Allow rules to apply to the external filter and abjuncted from the internal filter list.
+# allowed = []
+#
+# Deny rules to apply to the internal filter
+# denied = []
 
 # Inheritance is like a feature, but specifies other profiles. Inherited profiles provide values
 # for the calling profile, only if the latter has not explicitly set its own value for that

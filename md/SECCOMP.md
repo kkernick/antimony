@@ -201,9 +201,9 @@ There are also some subtle rules about SECCOMP rules, particularly around layeri
 3. SECCOMP rules targeting the same syscall, but with different rules, don't behave the same as when defined in separate filters (i.e most-restrictive applied). If your database permits `socket` across the board (As it doesn't support any further granularity), but the default blocklist rule of `socket 40` were also added, it's not obvious which rule gets used, and--importantly--it often *allows it*. 
 
 For these reasons, the allow/blocklist are applied to different filters:
-* `seccomp.blocked` is applied to the Internal Filter. This ensures the `EPERM` rule will always apply, regardless of `seccomp.monitor` (Since the internal filter installs with a default Allow rule).
+* `seccomp.blocked` is applied to the Internal Filter. This ensures the `EPERM` rule will always apply, regardless of `seccomp.policy` (Since the internal filter installs with a default Allow rule).
 * `seccomp.allowed` is:
-	* Applied to the External Filter *only if* `seccomp.monitor` is defined and not `Policy::Disabled` (As the lack of a filter is equivalent to a ruleset allowing everything)
+	* Applied to the External Filter *only if* `seccomp.policy` is defined and not `Policy::Disabled` (As the lack of a filter is equivalent to a ruleset allowing everything)
 	* Used in logical abjunction against the internal list; if a rule exists in the allowlist, it is removed from the internal list. This is used equivalently to remove a rule from the internal denylist by adding it to the static allowlist (e.g the `io_uring` feature adds the `io_uring_*` syscalls to the allowlist, thus removing them from the internal list).
 
 ### Rule Composition
