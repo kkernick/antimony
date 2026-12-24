@@ -42,7 +42,7 @@ impl Args {
     #[allow(clippy::needless_pass_by_value)]
     fn refresh(name: &str, config: Option<String>, terminal: &Term) -> Result<()> {
         let args = run::Args {
-            profile: name.to_owned(),
+            name: name.to_owned(),
             dry: true,
             refresh: true,
             config: config.clone(),
@@ -121,7 +121,7 @@ impl Args {
 
             args.refresh = true;
             args.dry = self.dry;
-            args.profile = profile;
+            args.name = profile;
             args.run()?;
 
         // If not dry, repopulate the cache.

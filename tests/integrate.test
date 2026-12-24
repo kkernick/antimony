@@ -1,17 +1,23 @@
 export XDG_DATA_HOME="/tmp/.local/share"
 export HOME="/tmp"
 
+assert $ANTIMONY integrate --help
+
 assert $ANTIMONY integrate bash
-assert [[ -h /tmp/.local/bin/bash ]]
+assert_symlink "$HOME/.local/bin/bash"
+assert "$HOME/.local/bin/bash" --version
 
 assert $ANTIMONY integrate -r bash
-assert ! [[ -h /tmp/.local/bin/bash ]]
+assert_missing "$HOME/.local/bin/bash"
 
 assert $ANTIMONY integrate --create-desktop bash
-assert [[ -f /tmp/.local/share/applications/bash.desktop ]]
+assert_file "$HOME/.local/share/applications/bash.desktop"
+assert_fails $ANTIMONY integrate --create-desktop bash
+assert $ANTIMONY integrate --create-desktop --overwrite bash
+assert_file "$HOME/.local/share/applications/bash.desktop"
 
 assert $ANTIMONY integrate -r bash
-assert ! [[ -h /tmp/.local/bin/bash ]]
-assert ! [[ -h /tmp/.local/share/applications/bash.desktop ]]
+assert_missing "$HOME/.local/bin/bash"
+assert_missing "$HOME/.local/share/applications/bash.desktop"
 
-rm -r /tmp/.local
+assert_fails $ANTIMONY integrate no_such_profile_xyz

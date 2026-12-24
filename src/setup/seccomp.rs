@@ -52,8 +52,7 @@ pub fn install_filter(
 
         // If nobody has started a monitor yet, and we need one, attach it to the monitor_parent.
         if monitor_parent.get_associate("monitor").is_none()
-            && matches!(policy, Policy::Notifying | Policy::Permissive)
-            || network.0.is_some()
+            && (matches!(policy, Policy::Notifying | Policy::Permissive) || network.0.is_some())
         {
             if lockdown {
                 return Err(anyhow::anyhow!(

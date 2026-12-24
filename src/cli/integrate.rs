@@ -93,7 +93,7 @@ pub enum ConfigMode {
 impl Args {
     pub fn run(self) -> Result<()> {
         if self.remove {
-            let mut profile = match Profile::new(&self.profile, &None, None, true) {
+            let mut profile = match Profile::new(&self.profile, None, &None, None, true) {
                 Ok(profile) => profile.0,
                 Err(_) => Profile {
                     path: Some(self.profile.clone()),
@@ -105,7 +105,7 @@ impl Args {
             remove(&mut profile, &self)
         } else {
             integrate(
-                &mut Profile::new(&self.profile, &None, None, false)?.0,
+                &mut Profile::new(&self.profile, None, &None, None, false)?.0,
                 &self,
             )
         }
@@ -472,6 +472,10 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
             &DATA_HOME.join("applications"),
         )?;
     } else if cmd.create_desktop {
+        if out.exists() && !cmd.overwrite {
+            return Err(anyhow!("Desktop file already exists!"));
+        }
+
         let mut contents: Vec<String> = vec![
             "[Desktop Entry]",
             &format!("Name={name}"),

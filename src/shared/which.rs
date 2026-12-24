@@ -39,6 +39,16 @@ static WHICH: LazyLock<cache::Cache<String, Cow<'static, str>>> =
 ///
 /// ## Errors
 /// `Error::NotFound`: If the path could not be found.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::which::which;
+///
+/// assert!(which("sh").is_ok());
+///
+/// assert!(which("no-such-command").is_err());
+/// ```
 pub fn which(path: &str) -> Result<&'static str, WhichError> {
     if let Some(resolved) = WHICH.get(path) {
         Ok(resolved)

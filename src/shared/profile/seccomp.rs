@@ -10,6 +10,9 @@ use crate::{
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
 #[serde(deny_unknown_fields, default)]
 pub struct Seccomp {
+    /// Disable SECCOMP
+    pub no_internal: Option<bool>,
+
     /// The policy to use
     pub policy: Option<Policy>,
 
@@ -24,6 +27,9 @@ impl Seccomp {
         if self.policy.is_none() {
             self.policy = seccomp.policy;
         }
+        if self.no_internal.is_none() {
+            self.no_internal = seccomp.no_internal;
+        }
         extend_option(&mut self.allowed, seccomp.allowed);
         extend_option(&mut self.denied, seccomp.denied);
     }
@@ -32,6 +38,9 @@ impl Seccomp {
         let mut seccomp: Option<Self> = None;
         if let Some(policy) = args.seccomp.take() {
             seccomp.get_or_insert_default().policy = Some(policy);
+        }
+        if let Some(internal) = args.no_internal_filter.take() {
+            seccomp.get_or_insert_default().no_internal = Some(internal);
         }
         if let Some(allowed) = args.seccomp_allowed.take() {
             seccomp.get_or_insert_default().allowed = Some(allowed.into_iter().collect());
@@ -47,7 +56,7 @@ impl Seccomp {
 #[derive(Hash, Deserialize, Serialize, PartialEq, Eq, Copy, Clone, ValueEnum, Default, Debug)]
 #[serde(deny_unknown_fields)]
 pub enum Policy {
-    /// Disable SECCOMP
+    /// Disable the first-layer SECCOMP filter
     #[default]
     Disabled = 0,
 

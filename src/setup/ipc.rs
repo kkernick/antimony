@@ -30,7 +30,7 @@ use std::{
     fs::{self, File},
     io::Write,
     os::{fd::AsRawFd, unix::net::UnixListener},
-    path::Path,
+    path::{Path, PathBuf},
     str::FromStr,
 };
 use temp::Temp;
@@ -43,7 +43,7 @@ use wayrs_protocols::security_context_v1::WpSecurityContextManagerV1;
 pub fn run(
     profile: &Profile,
     instance: &Temp,
-    info: &Path,
+    info: Option<PathBuf>,
     id: &str,
 ) -> Result<(Spawner, Vec<String>)> {
     let runtime = RUNTIME_DIR.to_string_lossy();
@@ -91,14 +91,20 @@ pub fn run(
         "--die-with-parent",
         "--dir", &runtime,
         "--bind", &format!("{runtime}/bus"), &format!("{runtime}/bus"),
-        "--ro-bind", &info.to_string_lossy(), "/.flatpak-info",
-        "--symlink", "/.flatpak-info", &format!("{runtime}/flatpak-info"),
         "--bind", &proxy.to_string_lossy(), &format!("{runtime}/app/{id}"),
         "--ro-bind-try", "/etc/ld.so.conf", "/etc/ld.so.conf",
         "--ro-bind-try", "/etc/ld.so.cache",  "/etc/ld.so.cache",
         "--ro-bind-try", "/etc/ld.so.conf.d", "/etc/ld.so.conf.d",
         "--ro-bind", &reaper, "/usr/bin/reaper"
     ]);
+
+    if let Some(info) = info {
+        #[rustfmt::skip]
+        proxy.args_i([
+            "--ro-bind", &info.to_string_lossy(), "/.flatpak-info",
+            "--symlink", "/.flatpak-info", &format!("{runtime}/flatpak-info"),
+        ]);
+    }
 
     if harden {
         let sof_str = sof.to_string_lossy();
@@ -342,7 +348,6 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let id = &args.id;
     let instance_dir = args.instance.full();
     let instance_dir_str = instance_dir.to_string_lossy();
-    let info = instance_dir.join(".flatpak-info");
 
     let proxy = ipc.portals.is_some()
         || ipc.owns.is_some()
@@ -351,7 +356,9 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         || ipc.calls.is_some();
     let user_bus = ipc.user_bus.unwrap_or(false);
 
-    if (user_bus || proxy) && !ipc.no_flatpak.unwrap_or_default() {
+    let info = if (user_bus || proxy) && !ipc.no_flatpak.unwrap_or_default() {
+        let info = instance_dir.join(".flatpak-info");
+
         // https://docs.flatpak.org/en/latest/flatpak-command-reference.html
         #[rustfmt::skip]
         let mut info_contents: Vec<String> = vec![
@@ -391,7 +398,10 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         args.handle
             .args_i(["--json-status-fd", &format!("{}", file.as_raw_fd())]);
         args.handle.fd_i(file);
-    }
+        Some(info)
+    } else {
+        None
+    };
 
     // Either mount the bus directly
     if user_bus {
@@ -407,7 +417,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
 
     // Or mediate via the proxy if the proxy is actually needed.
     } else if proxy {
-        let (proxy, post) = timer!("::proxy_run", run(&args.profile, args.instance, &info, id,))?;
+        let (proxy, post) = timer!("::proxy_run", run(&args.profile, args.instance, info, id,))?;
 
         if !args.run.dry {
             if ipc.harden.unwrap_or_default() && args.profile.seccomp.is_some() {

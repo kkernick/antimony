@@ -1,0 +1,21 @@
+assert $ANTIMONY export --help
+
+DEST=$(mktemp -d)
+
+assert $ANTIMONY export -n bash -d "$DEST"
+assert_file "$DEST/bash.toml"
+assert_eq "$(cat "$DEST/bash.toml")" "$(cat "$AT_HOME/config/profiles/bash.toml")"
+
+assert $ANTIMONY export -n shell -o feature -d "$DEST"
+assert_file "$DEST/shell.toml"
+
+assert_fails $ANTIMONY export -n no_such_profile_xyz -d "$DEST"
+assert_fails $ANTIMONY export -n no_such_policy_xyz -o seccomp -d "$DEST"
+
+mkdir -p "$(user_store profiles)"
+cp "$AT_HOME/config/profiles/bash.toml" "$(user_store profiles)/bash.toml"
+assert $ANTIMONY export -d "$DEST"
+assert_file "$DEST/bash.toml"
+
+rm -rf "$DEST"
+rm -rf "$(user_store profiles)"

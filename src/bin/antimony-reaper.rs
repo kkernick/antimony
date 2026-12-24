@@ -1,14 +1,23 @@
 //! Enforces policies; reaps children.
 #![allow(unused_crate_dependencies)]
 
-use std::{fs, process::exit};
-
 use antimony::shared::{Set, landlock::LandlockPolicy, seccomp as at_seccomp};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Parser, ValueHint};
-use nix::libc::EPERM;
+use nix::{
+    errno::Errno,
+    libc::EPERM,
+    sys::signal::{Signal, kill},
+    sys::wait::{WaitPidFlag, WaitStatus, waitpid},
+    unistd::Pid,
+};
 use seccomp::{action::Action, filter::Filter};
+use signal_hook::{consts::signal, iterator::Signals};
 use spawn::Spawner;
+use std::{
+    fs,
+    process::{self, exit},
+};
 
 #[derive(Parser, Default)]
 #[command(name = "Reaper")]
@@ -34,6 +43,10 @@ pub struct Cli {
 }
 
 fn main() -> Result<()> {
+    if process::id() != 1 {
+        bail!("Must be run as PID 1");
+    }
+
     let mut cli = Cli::parse();
     let handle = Spawner::new(cli.command)?;
 
@@ -55,6 +68,58 @@ fn main() -> Result<()> {
     if let Some(args) = cli.passthrough {
         handle.args_i(args);
     }
-    let code = handle.preserve_env(true).spawn()?.wait()?;
+
+    let handle = handle.preserve_env(true).spawn()?;
+
+    // Take the handle ourselves
+    let child = handle.detach();
+
+    let mut signals = Signals::new([signal::SIGCHLD, signal::SIGTERM, signal::SIGINT])?;
+    let mut code = 0;
+
+    let mut done = reap(child, &mut code)?;
+    while !done {
+        for sig in signals.wait() {
+            match sig {
+                signal::SIGCHLD => {
+                    // Reap everything that has exited; we only care about
+                    // the exit status of the command we spawned.
+                    done = reap(child, &mut code)?;
+                    if done {
+                        break;
+                    }
+                }
+                sig => {
+                    // Forward termination signals to the command so it can
+                    // shut down cleanly; the reap loop will observe its exit.
+                    if let Some(pid) = child {
+                        let _ = kill(pid, Signal::try_from(sig)?);
+                    }
+                }
+            }
+        }
+    }
+
     exit(code);
+}
+
+/// Reap any terminated children, returning whether the direct child exited
+fn reap(child: Option<Pid>, code: &mut i32) -> Result<bool> {
+    loop {
+        match waitpid(None, Some(WaitPidFlag::WNOHANG)) {
+            Ok(WaitStatus::Exited(pid, status)) if Some(pid) == child => {
+                *code = status;
+                return Ok(true);
+            }
+            Ok(WaitStatus::Signaled(pid, _, _)) if Some(pid) == child => {
+                *code = -1;
+                return Ok(true);
+            }
+            // Orphans
+            Ok(WaitStatus::StillAlive) | Err(Errno::EAGAIN) => return Ok(false),
+            Err(Errno::ECHILD) => return Ok(true),
+            Err(e) => bail!("waitpid failed: {e}"),
+            Ok(_) => {}
+        }
+    }
 }

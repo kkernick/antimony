@@ -35,13 +35,19 @@ pub struct Args {
     /// If no profile with the desired name exists, it will be assumed
     /// as an arbitrary binary that will be looked up in PATH. It will
     /// then be run sandboxed, to which all aspects of the profile can be
-    /// configured via the command line.
+    /// configured via the command line. You can also provide a path (relative
+    /// or absolute)
     ///
     /// This allows you to run any application in Antimony, without needing
     /// to make a profile for it (Although it's strongly recommended to
     /// create a profile for integration and repeated use).
     #[arg(value_hint = ValueHint::CommandName)]
-    pub profile: String,
+    pub name: String,
+
+    /// An optional profile name to use, with name assumed to
+    /// be a path.
+    #[arg(long)]
+    pub profile: Option<String>,
 
     /// Generate the profile, but do not run the executable.
     #[arg(long)]
@@ -116,6 +122,10 @@ pub struct Args {
     /// SECCOMP deny rules
     #[arg(long, alias = "seccomp-deny", value_delimiter = ' ', num_args = 1..)]
     pub seccomp_denied: Option<Vec<String>>,
+
+    /// Disable the layer-2 SECCOMP filter
+    #[arg(long)]
+    pub no_internal_filter: Option<bool>,
 
     /// Add portals
     #[arg(long, alias = "portal", value_delimiter = ' ', num_args = 1..)]
@@ -268,21 +278,21 @@ impl Args {
     fn run_deferred(mut self, refresh: bool) -> Result<()> {
         #[cfg(debug_assertions)]
         {
-            let info = setup(Cow::Owned(self.profile.clone()), &mut self, refresh)?;
+            let info = setup(Cow::Owned(self.name.clone()), &mut self, refresh)?;
             run(info, &mut self)?;
         }
 
         #[cfg(not(debug_assertions))]
-        match setup(Cow::Owned(self.profile.clone()), &mut self, refresh) {
+        match setup(Cow::Owned(self.name.clone()), &mut self, refresh) {
             Ok(info) => {
                 if let Err(e) = run(info, &mut self) {
-                    let fail = format!("Failed to run {}: {e}", self.profile);
+                    let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
                     return Err(anyhow!(fail));
                 }
             }
             Err(e) => {
-                let fail = format!("Failed to run {}: {e}", self.profile);
+                let fail = format!("Failed to run {}: {e}", self.name);
                 log::error!("{fail}");
                 return Err(anyhow!(fail));
             }
@@ -315,6 +325,16 @@ impl Args {
     }
 
     /// Create run arguments from subcommand passthrough.
+    ///
+    /// ## Examples
+    ///
+    /// ```rust
+    /// use antimony::cli::run::Args;
+    ///
+    /// let args = Args::from_vec("bash", vec![String::from("--dry")]);
+    /// assert_eq!(args.name, "bash");
+    /// assert!(args.dry);
+    /// ```
     pub fn from_vec(profile: &str, mut passthrough: Vec<String>) -> Self {
         let mut command: Vec<String> = vec!["antimony", "run", profile]
             .into_iter()
@@ -569,7 +589,7 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
                         } else if action == "Retry" {
                             user::set(Mode::Real)?;
                             return cli::run::Args {
-                                profile: info.name.clone(),
+                                name: info.name.clone(),
                                 ..Default::default()
                             }
                             .run();
@@ -636,7 +656,7 @@ pub fn as_symlink() -> Result<()> {
             if env::args().len() > 1 {
                 args.passthrough = Some(env::args().skip(1).collect());
             }
-            args.profile = String::from(base);
+            args.name = String::from(base);
             args.run()?;
         }
         _ => return Err(anyhow!("Failed to parse arguments")),

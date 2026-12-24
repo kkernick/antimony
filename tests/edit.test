@@ -1,0 +1,20 @@
+export EDITOR="$(pwd)/files/editors/noop.sh"
+assert $ANTIMONY edit bash
+assert_missing "$(user_store profiles)/bash.toml"
+
+assert $ANTIMONY edit --feature shell
+assert_missing "$(user_store features)/shell.toml"
+
+export EDITOR="$(pwd)/files/editors/rewrite.sh"
+assert $ANTIMONY edit bash
+assert_file "$(user_store profiles)/bash.toml"
+assert_contains "$(cat "$(user_store profiles)/bash.toml")" "Rewritten by the test suite"
+
+export EDITOR="$(pwd)/files/editors/rewrite-feature.sh"
+assert $ANTIMONY edit --feature shell
+assert_file "$(user_store features)/shell.toml"
+assert_contains "$(cat "$(user_store features)/shell.toml")" "Rewritten by the test suite"
+
+assert $ANTIMONY run bash --dry
+
+rm -f "$(user_store profiles)/bash.toml" "$(user_store features)/shell.toml"

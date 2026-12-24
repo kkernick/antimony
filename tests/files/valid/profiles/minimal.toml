@@ -1,0 +1,2 @@
+notes = "A minimal profile, used by the test suite."
+path = "/usr/bin/env"

@@ -1,10 +1,1 @@
-features = ["electron", "localhost", "kf6", "tray"]
-
-[home]
-policy = "Enabled"
-
-[ipc]
-portals = ["Notifications"]
-
-[libraries]
-files = ["libsyncthing*"]
+inherits = ["syncthingtray"]

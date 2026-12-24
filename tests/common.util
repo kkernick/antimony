@@ -1,23 +1,66 @@
+_fail () {
+  echo "FAILED: $1" >&2
+  exit 1
+}
+
+assert () {
+  if ! eval "$@"; then
+    _fail "expected success, but the command failed: $*"
+  fi
+}
+
+assert_fails () {
+  if eval "$@"; then
+    _fail "expected failure, but the command succeeded: $*"
+  fi
+}
+
 assert_eq () {
-  if [[ $1 -ne $2 ]]; then
-    exit 1
+  if [[ "$1" != "$2" ]]; then
+    _fail "expected '$2', but got '$1'"
   fi
 }
 
 assert_ne () {
-  if [[ $1 -eq $2 ]]; then
-    exit 1
+  if [[ "$1" == "$2" ]]; then
+    _fail "expected a value other than '$1'"
   fi
 }
 
 assert_str () {
-  if [[ "$1" != "$2" ]]; then
-      exit 1
+  assert_eq "$1" "$2"
+}
+
+assert_contains () {
+  if [[ "$1" != *"$2"* ]]; then
+    _fail "expected output to contain '$2', but got: $1"
   fi
 }
 
-assert () {
-  if ! eval $@; then
-      exit 1
+assert_file () {
+  if [[ ! -f "$1" ]]; then
+    _fail "expected a file: $1"
   fi
+}
+
+assert_symlink () {
+  if [[ ! -L "$1" ]]; then
+    _fail "expected a symlink: $1"
+  fi
+}
+
+assert_dir () {
+  if [[ ! -d "$1" ]]; then
+    _fail "expected a directory: $1"
+  fi
+}
+
+assert_missing () {
+  if [[ -e "$1" ]]; then
+    _fail "expected the path to be absent: $1"
+  fi
+}
+
+user_store () {
+  echo "$AT_HOME/config/$(id -un)/$1"
 }

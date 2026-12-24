@@ -321,6 +321,23 @@ fn build_dns_query_with_type(hostname: &str, qtype: u16) -> Option<Vec<u8>> {
 }
 
 /// Build the reverse-DNS name for an IP address (in-addr.arpa / ip6.arpa).
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::reverse_name;
+/// use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+///
+/// assert_eq!(
+///     reverse_name(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1))),
+///     "1.1.168.192.in-addr.arpa"
+/// );
+///
+/// let v6 = reverse_name(IpAddr::V6("::1".parse::<Ipv6Addr>().unwrap()));
+/// assert_eq!(v6.split('.').count(), 34);
+/// assert!(v6.starts_with("1."));
+/// assert!(v6.ends_with(".ip6.arpa"));
+/// ```
 #[must_use]
 pub fn reverse_name(ip: IpAddr) -> String {
     match ip {
@@ -537,6 +554,19 @@ fn parse_dns_response(response: &[u8]) -> Option<Set<IpAddr>> {
 }
 
 /// Wildcard parents of a host or IP address.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::wildcard_parents;
+///
+/// assert_eq!(
+///     wildcard_parents("foo.bar.example.com"),
+///     vec![String::from("*.bar.example.com"), String::from("*.example.com")]
+/// );
+///
+/// assert!(wildcard_parents("localhost").is_empty());
+/// ```
 #[must_use]
 pub fn wildcard_parents(host: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -551,6 +581,20 @@ pub fn wildcard_parents(host: &str) -> Vec<String> {
 }
 
 /// Check whether an IP address matches a dotted wildcard pattern.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::ip_wildcard_matches;
+/// use std::net::{IpAddr, Ipv4Addr};
+///
+/// let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1));
+/// assert!(ip_wildcard_matches("192.168.*.*", ip));
+/// assert!(ip_wildcard_matches("*.*.*.*", ip));
+///
+/// assert!(!ip_wildcard_matches("10.0.0.*", ip));
+/// assert!(!ip_wildcard_matches("192.168.1.0/24", ip));
+/// ```
 #[must_use]
 pub fn ip_wildcard_matches(pattern: &str, ip: IpAddr) -> bool {
     let candidate = ip.to_string();
@@ -567,6 +611,23 @@ pub fn ip_wildcard_matches(pattern: &str, ip: IpAddr) -> bool {
 ///
 /// The spec may be empty (any port), `*` (any port), a single port, or a
 /// `start-end` range. Anything else never matches.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::port_matches;
+///
+/// assert!(port_matches("", 80));
+/// assert!(port_matches("*", 80));
+///
+/// assert!(port_matches("80", 80));
+/// assert!(!port_matches("80", 81));
+///
+/// assert!(port_matches("8000-8100", 8050));
+/// assert!(!port_matches("8000-8100", 8200));
+///
+/// assert!(!port_matches("not-a-port", 80));
+/// ```
 #[must_use]
 pub fn port_matches(spec: &str, port: u16) -> bool {
     match spec {
@@ -593,6 +654,20 @@ pub fn port_matches(spec: &str, port: u16) -> bool {
 /// (`0.0.0.0/0:53`), bare IPv6 without a port (`2001:db8::1`), and
 /// port-only rules (`:53`, which match any address). A rule with no port
 /// constraint returns an empty port spec.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::split_rule;
+///
+/// assert_eq!(split_rule("[::1]:53"), ("::1", "53"));
+///
+/// assert_eq!(split_rule(":53"), ("*", "53"));
+///
+/// assert_eq!(split_rule("example.com"), ("example.com", ""));
+///
+/// assert_eq!(split_rule("10.0.0.0/8:53"), ("10.0.0.0/8", "53"));
+/// ```
 #[must_use]
 pub fn split_rule(entry: &str) -> (&str, &str) {
     if let Some(rest) = entry.strip_prefix('[')
@@ -627,6 +702,21 @@ pub fn split_rule(entry: &str) -> (&str, &str) {
 /// The rule may be an exact IP, a CIDR network, a dotted wildcard pattern, or
 /// any combination of those with a port constraint (`:53`, `:8000-8100`, or
 /// `*`).
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::addr_rule_matches;
+/// use std::net::SocketAddr;
+///
+/// let addr: SocketAddr = "10.1.2.3:53".parse().unwrap();
+///
+/// assert!(addr_rule_matches("10.0.0.0/8", &addr));
+/// assert!(!addr_rule_matches("192.168.0.0/16", &addr));
+///
+/// assert!(addr_rule_matches(":53", &addr));
+/// assert!(!addr_rule_matches(":80", &addr));
+/// ```
 #[must_use]
 pub fn addr_rule_matches(entry: &str, addr: &SocketAddr) -> bool {
     let (addr_part, port_part) = split_rule(entry);
@@ -638,6 +728,18 @@ pub fn addr_rule_matches(entry: &str, addr: &SocketAddr) -> bool {
 }
 
 /// Check whether an IP address belongs to a CIDR network.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::cidr_contains;
+/// use std::net::{IpAddr, Ipv4Addr};
+///
+/// assert!(cidr_contains("192.168.1.0/24", IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42))));
+/// assert!(!cidr_contains("192.168.1.0/24", IpAddr::V4(Ipv4Addr::new(192, 168, 2, 42))));
+///
+/// assert!(!cidr_contains("192.168.1.0/24", IpAddr::V6("::1".parse().unwrap())));
+/// ```
 #[must_use]
 #[allow(
     clippy::arithmetic_side_effects,
@@ -675,6 +777,23 @@ pub fn cidr_contains(cidr: &str, ip: IpAddr) -> bool {
 }
 
 /// Whether a host or any of its destination IP addresses is allowed.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::{Set, network::host_allowed};
+///
+/// let mut hosts = Set::default();
+/// hosts.insert(String::from("example.com"));
+/// let blocked = Set::default();
+///
+/// assert_eq!(host_allowed(&hosts, &blocked, "example.com", &[]), Some(true));
+/// assert_eq!(host_allowed(&hosts, &blocked, "other.com", &[]), None);
+///
+/// let mut blocked = Set::default();
+/// blocked.insert(String::from("evil.com"));
+/// assert_eq!(host_allowed(&hosts, &blocked, "evil.com", &[]), Some(false));
+/// ```
 #[must_use]
 pub fn host_allowed(
     hosts: &Set<String>,
@@ -752,6 +871,22 @@ pub fn read_child_mem(pid: u32, addr: u64, len: usize) -> Result<Vec<u8>> {
 }
 
 /// Parse the QNAME from a DNS query packet body.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::parse_qname;
+///
+/// let mut pkt = vec![0u8; 12];
+/// pkt[4] = 0x00;
+/// pkt[5] = 0x01;
+/// pkt.extend_from_slice(&[3, b'W', b'W', b'W', 7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 0]);
+/// pkt.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]);
+/// assert_eq!(parse_qname(&pkt).as_deref(), Some("www.example"));
+///
+/// assert_eq!(parse_qname(&[]), None);
+/// assert_eq!(parse_qname(&pkt[..6]), None);
+/// ```
 #[must_use]
 pub fn parse_qname(pkt: &[u8]) -> Option<String> {
     if pkt.len() < 12 || pkt[2] & 0x80 != 0 || pkt[2] & 0x78 != 0 {
@@ -802,6 +937,18 @@ pub fn parse_qname(pkt: &[u8]) -> Option<String> {
 }
 
 /// Handle the 2-byte length prefix of TCP-DNS
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::network::strip_tcp_prefix;
+///
+/// let pkt = [0x00, 0x03, b'a', b'b', b'c'];
+/// assert_eq!(strip_tcp_prefix(&pkt), &pkt[2..]);
+///
+/// let short = [0x00u8];
+/// assert_eq!(strip_tcp_prefix(&short), &short[..]);
+/// ```
 #[must_use]
 #[inline]
 pub fn strip_tcp_prefix(pkt: &[u8]) -> &[u8] {

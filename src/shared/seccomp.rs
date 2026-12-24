@@ -87,6 +87,16 @@ impl SeccompPolicy {
 static CACHE: LazyLock<ThreadMap<String, i32>> = LazyLock::new(ThreadMap::default);
 
 /// Get the number for a given name.
+///
+/// ## Examples
+///
+/// ```rust
+/// use antimony::shared::seccomp::get_num;
+///
+/// let read = get_num("read").unwrap();
+/// let write = get_num("write").unwrap();
+/// assert_ne!(read, write);
+/// ```
 pub fn get_num(name: &str) -> Result<i32, seccomp::syscall::Error> {
     // Insert if missing
     CACHE.get(name).map_or_else(
@@ -477,9 +487,9 @@ pub fn new(
     lockdown: bool,
     network: Option<Policy>,
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
-    let policy = seccomp
-        .as_ref()
-        .map_or_else(|| Policy::Disabled, |s| s.policy.unwrap_or_default());
+    log::trace!("{seccomp:?}");
+    let seccomp = seccomp.get_or_insert_default();
+    let allowed = seccomp.allowed.get_or_insert_default();
 
     let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
         Cow::Owned(format!("{name}-{config}"))
@@ -489,119 +499,115 @@ pub fn new(
         .as_ref()
         .map_or_default(|binaries| get_calls(&name, binaries, network));
 
-    let mut filter = match policy {
-        Policy::Disabled => Filter::new(Action::Allow),
-        Policy::Permissive | Policy::Notifying => Filter::new(Action::Notify),
-        Policy::Enforcing => Filter::new(Action::Errno(EPERM)),
-    }?;
-
-    let notify = matches!(filter.default_action(), Action::Notify);
-    let allow = matches!(policy, Policy::Disabled);
-
-    if notify || network.is_some() {
-        filter.set_notifier(Notifier::new(
-            instance.full().join("monitor"),
-            name.into_owned(),
-        ));
-    }
-
-    filter.set_attribute(Attribute::ThreadSync(true))?;
-
-    // Bubblewrap already sets NoNewPrivileges anyways, so this is mostly redundant.
-    // Lockdown runs SetUID, so it necessarily needs new privileges.
-    if lockdown {
-        filter.set_attribute(Attribute::NoNewPrivileges(false))?;
-    }
-
-    let allowed = if let Some(seccomp) = &seccomp
-        && let Some(allowed) = &seccomp.allowed
-        && !allow
-    {
-        for allow in allowed {
-            from_string(allow, &mut filter, Action::Allow)?;
-        }
-        allowed
-    } else {
-        &Set::default()
+    let filter = match seccomp.policy.unwrap_or(Policy::Disabled) {
+        Policy::Disabled => None,
+        Policy::Permissive | Policy::Notifying => Some(Filter::new(Action::Notify)?),
+        Policy::Enforcing => Some(Filter::new(Action::Errno(EPERM))?),
     };
 
-    // The reaper filter is applied by the reaper, and includes rich rules/deny rules
-    // that should supersede the database set.
-    let mut reaper_filter = REAPER_CALLS
-        .into_iter()
-        .filter(|&r| !allowed.contains(r))
-        .map(String::from)
-        .collect::<Set<_>>();
+    let ret = if let Some(mut filter) = filter {
+        let notify = matches!(filter.default_action(), Action::Notify);
+        let allow = matches!(seccomp.policy, Some(Policy::Disabled) | None);
 
-    if let Some(seccomp) = seccomp.as_mut()
-        && let Some(denied) = seccomp.denied.take()
-    {
-        for deny in denied {
-            reaper_filter.insert(deny);
+        if notify || network.is_some() {
+            filter.set_notifier(Notifier::new(
+                instance.full().join("monitor"),
+                name.into_owned(),
+            ));
         }
-    }
 
-    let out = sys_dir.join("seccomp.filter");
-    if !out.exists() {
-        as_effective!(fs::write(&out, bitcode::encode(&reaper_filter)))?;
-    }
-    #[rustfmt::skip]
-    handle.args_i([
-        "--ro-bind", &out.to_string_lossy(), "/seccomp.filter",
-        "--setenv", "SECCOMP_FILTER", "/seccomp.filter",
-    ]);
+        filter.set_attribute(Attribute::ThreadSync(true))?;
 
-    let audit = if allow {
-        false
-    } else {
-        for required in ["execve", "wait4", "exit"] {
-            syscalls.insert(Syscall::from_name(required)?.get_number());
+        // Bubblewrap already sets NoNewPrivileges anyways, so this is mostly redundant.
+        // Lockdown runs SetUID, so it necessarily needs new privileges.
+        if lockdown {
+            filter.set_attribute(Attribute::NoNewPrivileges(false))?;
         }
-        let audit = !syscalls.contains(&get_num("sendmsg").unwrap());
-        let syscalls = syscalls.into_iter().collect::<Vec<_>>();
-        for syscall in &syscalls {
-            filter.add_rule(Action::Allow, Syscall::from_number(*syscall))?;
+
+        let audit = if allow {
+            false
+        } else {
+            for required in ["execve", "wait4", "exit"] {
+                syscalls.insert(Syscall::from_name(required)?.get_number());
+            }
+            let audit = !syscalls.contains(&get_num("sendmsg").unwrap());
+            let syscalls = syscalls.into_iter().collect::<Vec<_>>();
+            for syscall in &syscalls {
+                filter.add_rule(Action::Allow, Syscall::from_number(*syscall))?;
+            }
+            audit
+        };
+
+        // If we are already default notifying, then stripping it from the syscall list
+        // is sufficient already; otherwise, add a notify rule.
+        if network.is_some() && !notify {
+            for syscall in NETWORK_CALLS {
+                filter.add_rule(Action::Notify, Syscall::from_name(syscall)?)?;
+            }
         }
-        audit
-    };
 
-    // If we are already default notifying, then stripping it from the syscall list
-    // is sufficient already; otherwise, add a notify rule.
-    if network.is_some() && !notify {
-        for syscall in NETWORK_CALLS {
-            filter.add_rule(Action::Notify, Syscall::from_name(syscall)?)?;
+        let fd = if seccomp.policy == Some(Policy::Enforcing) && network.is_none() {
+            as_effective!(Result<_>, {
+                create_parent(CACHE_DIR.join(".seccomp").as_path())?;
+                let tmp = CACHE_DIR
+                    .join(".seccomp")
+                    .join(format!("{}.bpf.tmp", std::process::id()));
+                create_parent(tmp.as_path())?;
+                filter.write(&tmp)?;
+
+                let mut s = DefaultHasher::new();
+                std::fs::read(&tmp)?.hash(&mut s);
+                let hash = format!("{}", s.finish());
+
+                let bpf = CACHE_DIR.join(".seccomp").join(format!("{hash}.bpf"));
+                std::fs::rename(&tmp, &bpf)?;
+                Ok(Some(File::open(&bpf)?.into()))
+            })?
+        } else {
+            None
+        };
+
+        for syscall in bwrap {
+            filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
         }
-    }
 
-    let fd = if policy == Policy::Enforcing && network.is_none() {
-        as_effective!(Result<_>, {
-            create_parent(CACHE_DIR.join(".seccomp").as_path())?;
+        if !allow {
+            for allow in allowed.iter() {
+                from_string(allow, &mut filter, Action::Allow)?;
+            }
+        }
 
-            // Content-address the cache by the compiled filter itself. Hashing only the
-            // allowed syscall numbers leaves stale entries behind when deny rules,
-            // default denies, or the policy change without altering that set.
-            let tmp = CACHE_DIR
-                .join(".seccomp")
-                .join(format!("{}.bpf.tmp", std::process::id()));
-            create_parent(tmp.as_path())?;
-            filter.write(&tmp)?;
-
-            let mut s = DefaultHasher::new();
-            std::fs::read(&tmp)?.hash(&mut s);
-            let hash = format!("{}", s.finish());
-
-            let bpf = CACHE_DIR.join(".seccomp").join(format!("{hash}.bpf"));
-            std::fs::rename(&tmp, &bpf)?;
-            Ok(Some(File::open(&bpf)?.into()))
-        })?
+        Some((filter, fd, audit))
     } else {
         None
     };
 
-    for syscall in bwrap {
-        filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
+    if !seccomp.no_internal.unwrap_or(false) {
+        log::trace!("Installing internal filter");
+        let mut reaper_filter = REAPER_CALLS
+            .into_iter()
+            .filter(|&r| !allowed.contains(r))
+            .map(String::from)
+            .collect::<Set<_>>();
+
+        if let Some(denied) = &seccomp.denied {
+            for deny in denied {
+                reaper_filter.insert(deny.clone());
+            }
+        }
+
+        let out = sys_dir.join("seccomp.filter");
+        if !out.exists() {
+            as_effective!(fs::write(&out, bitcode::encode(&reaper_filter)))?;
+        }
+        #[rustfmt::skip]
+        handle.args_i([
+            "--ro-bind", &out.to_string_lossy(), "/seccomp.filter",
+            "--setenv", "SECCOMP_FILTER", "/seccomp.filter",
+        ]);
     }
-    Ok(Some((filter, fd, audit)))
+
+    Ok(ret)
 }
 
 /// Merge an imported SECCOMP policy into the store.

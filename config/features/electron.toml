@@ -2,6 +2,7 @@ name = "electron"
 description = "For Chromium/Electron applications"
 requires = ["qt6", "gtk3", "user-ns"]
 devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
+conflicts = ["hardened_malloc"]
 
 [home]
 lock = true

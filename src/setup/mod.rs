@@ -87,7 +87,10 @@ pub fn setup<'a>(
     flush_defer: bool,
 ) -> Result<Info> {
     let config = args.config.take();
-    let (mut profile, hash) = timer!("::load", Profile::new(&name, &config, Some(args), false))?;
+    let (mut profile, hash) = timer!(
+        "::load",
+        Profile::new(&name, args.profile.take(), &config, Some(args), false)?
+    );
 
     let name_hash = format!("{}-{hash}", if name.len() > 8 { &name[..8] } else { &name });
     let mut sys_dir = CACHE_DIR.join("run").join(&name_hash);
@@ -212,7 +215,7 @@ pub fn setup<'a>(
             "/usr/bin/bwrap".to_owned()
         }
     )
-    .name(&args.profile)
+    .name(&args.name)
     .mode(user::Mode::Real)
     .args([
         "--new-session", "--die-with-parent", "--as-pid-1",

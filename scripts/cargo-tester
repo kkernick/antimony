@@ -10,38 +10,48 @@ cargo test --workspace
 
 cd $ROOT/tests
 
-export ANTIMONY="${DIR}/antimony"
-export NOTIFY="none"
-export RUST_LOG="error"
-export RUST_BACKTRACE=1
-export AT_HOME="$ROOT"
-export AT_FORCE_TEMP=1
+bwrap --new-session \
+    --bind / / \
+    --dev /dev \
+    --proc /proc \
+    --bind "$DIR/antimony" /usr/bin/antimony \
+    --overlay-src "$ROOT" --tmp-overlay /usr/share/antimony \
+    --tmpfs "$HOME" \
+    --bind "$DIR" /usr/share/antimony/utilities \
+    --tmpfs /tmp \
+    --chdir /usr/share/antimony/tests \
+    --setenv NOTIFY none \
+    --setenv RUST_LOG error \
+    --setenv ANTIMONY /usr/bin/antimony \
+    --setenv AT_HOME /usr/share/antimony \
+    /usr/bin/bash -c '
+    SOURCE=""
+    for UTIL in $(find "/usr/share/antimony/tests" -name "*.util"); do
+      SOURCE="$SOURCE source $UTIL;"
+    done
+    export SOURCE
 
-ln -sv "$DIR" "$AT_HOME/utilities"
+    echo "Running test suite..."
+    FAILURES=0
+    for TEST in $(find /usr/share/antimony/tests -name "*.test" | sort); do
+      echo "Running $TEST..."
+      OUT=$(bash -c "$SOURCE set -x; $(cat $TEST)" 2>&1)
+      if [[ $? -ne 0 ]]; then
+        echo "$TEST: FAILED"
+        echo "$OUT"
+        FAILURES=$((FAILURES + 1))
+      else
+        echo "$TEST: PASS"
+        if [[ -n $(echo "$@" | grep "out") ]]; then
+          echo "$OUT"
+        fi
+      fi
+    done
+    echo "Done: $FAILURES test file(s) failed"
 
-SOURCE=""
-for UTIL in $(find "." -name "*.util"); do
-  SOURCE="$SOURCE source $UTIL;"
-done
-export SOURCE
+    cd $OLD
 
-echo "Running test suite..."
-for TEST in $(find "." -name "*.test"); do
-  echo "Running $TEST..."
-  OUT=$(bash -c "$SOURCE set -x; $(cat $TEST)" 2>&1)
-  if [[ $? -ne 0 ]]; then
-    echo "$TEST: FAILED"
-    echo "$OUT"
-  else
-    echo "$TEST: PASS"
-    if [[ -n $(echo "$@" | grep "out") ]]; then
-      echo "$OUT"
+    if [[ $FAILURES -ne 0 ]]; then
+      exit 1
     fi
-  fi
-done
-echo "Done"
-
-cd $OLD
-
-rm -r $AT_HOME/config/$USER
-rm -rv "$AT_HOME/utilities"
+    exit 0'

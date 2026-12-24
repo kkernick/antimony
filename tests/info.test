@@ -3,3 +3,14 @@ assert $ANTIMONY info
 assert $ANTIMONY info -o feature
 assert $ANTIMONY info --diff
 assert $ANTIMONY info --diff -o feature
+
+assert $ANTIMONY info bash
+assert $ANTIMONY info bash -o profile
+assert $ANTIMONY info shell -o feature
+assert $ANTIMONY info bash --diff
+assert $ANTIMONY info --system bash
+
+assert $ANTIMONY info -o seccomp
+assert $ANTIMONY info --landlock
+
+assert_fails $ANTIMONY info -o not_an_object

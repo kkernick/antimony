@@ -114,6 +114,7 @@ macro_rules! confirm {
     };
 }
 
+/// Extend an optional collection, merging the right-hand side into the left.
 pub fn extend_option<A, T: Extend<A> + IntoIterator<Item = A>>(
     lhs: &mut Option<T>,
     rhs: Option<T>,

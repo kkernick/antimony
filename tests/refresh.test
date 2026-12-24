@@ -1,0 +1,11 @@
+assert $ANTIMONY refresh --help
+
+assert $ANTIMONY refresh bash --dry
+assert $ANTIMONY refresh --hard bash --dry
+
+assert_fails $ANTIMONY refresh no_such_profile_xyz --dry
+
+assert $ANTIMONY integrate bash
+assert $ANTIMONY refresh
+assert "$HOME/.local/bin/bash" --version
+assert $ANTIMONY integrate -r bash

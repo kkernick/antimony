@@ -1,17 +1,21 @@
+notes = "I think calling this a sandbox is a bit of an exaggeration. Steam requires Xorg, no Landlock (It uses bwrap), no SECCOMP (Seccomp interferes with running non-ELF64 binaries), User Namespaces (It runs CEF i.e Chromium), needs access to all devices (Otherwise you'd need to restart the sandbox if you plugged in an input device for it to be recognized), Network Namespace (Which Landlock and SECCOMP cannot help constrain), and The bin feature (Because it's a disparate collection of scripts and internal sandboxes)"
 landlock = false
-features = ["xorg", "vulkan", "https", "bin", "wayland", "themes", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray", "user-ns"]
+features = ["xorg", "vulkan", "https", "user-ns", "wayland", "vaapi", "themes", "bin", "ld", "dev", "udev", "fonts", "dri", "locale", "passwd", "pipewire", "sys", "tray"]
 conflicts = ["hardened_malloc"]
 
 [home]
 policy = "Enabled"
 
+[seccomp]
+no_internal = true
+policy = "Disabled"
+
 [ipc]
 no_flatpak = true
-user_bus = true
+owns = ["com.steampowered.*"]
 
 [files.platform]
 rw = ["/dev/shm"]
 
 [libraries]
-no_sof = true
 roots = ["/usr/lib32"]

@@ -247,18 +247,25 @@ impl Profile {
     }
 
     /// Load a new profile from all supported locations.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
     pub fn new(
-        name: &str,
+        profile_name: &str,
+        profile: Option<String>,
         config: &Option<String>,
         args: Option<&mut cli::run::Args>,
         foreign: bool,
     ) -> Result<(Self, String), Error> {
-        let mut profile = match store::load::<Self, Error>(name, Object::Profile) {
-            Ok(profile) => profile,
+        let name = profile
+            .as_ref()
+            .map_or(profile_name, |profile| profile.as_str());
+
+        let mut p = match store::load::<Self, Error>(name, Object::Profile) {
+            Ok(p) => p,
             Err(Error::Store(store::Error::Io(e))) if e.kind() == io::ErrorKind::NotFound => {
                 if name == "default" {
                     return Ok((Self::default(), "default".to_owned()));
+                } else if profile.is_some() {
+                    return Err(Error::NotFound(name.to_owned().leak()));
                 }
                 info!("No profile: {name}, assuming binary");
                 Self {
@@ -270,42 +277,48 @@ impl Profile {
         };
 
         if name == "default" {
-            return Ok((profile, "default".to_owned()));
+            return Ok((p, "default".to_owned()));
         }
 
         if let Some(args) = args {
             let cmd_profile = Self::from_args(args)?;
-            profile = profile.base(cmd_profile)?;
+            p = p.base(cmd_profile)?;
 
-            if !std::path::Path::new(name)
+            let path = if profile.is_some() {
+                profile_name
+            } else {
+                name
+            };
+
+            if !std::path::Path::new(path)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
-                && profile.path.is_none()
+                && p.path.is_none()
             {
-                profile.path = Some(which(&profile.app_path(name))?.to_owned());
+                p.path = Some(which(&p.app_path(path))?.to_owned());
             }
         }
 
-        let hash = format!("{}", profile.hash(config)?);
+        let hash = format!("{}", p.hash(config)?);
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash, Object::Profile) {
             return Ok((toml::from_slice(bytes.as_slice())?, hash));
         }
 
-        if let Some(path) = &profile.path {
+        if let Some(path) = &p.path {
             if path.starts_with('~') {
-                profile.path = Some(path.replacen('~', HOME.as_str(), 1));
+                p.path = Some(path.replacen('~', HOME.as_str(), 1));
             } else if path.starts_with("$AT_HOME")
-                && let Some(home) = &profile.home
+                && let Some(home) = &p.home
             {
-                profile.path = Some(path.replace("$AT_HOME", &home.path(name).to_string_lossy()));
+                p.path = Some(path.replace("$AT_HOME", &home.path(name).to_string_lossy()));
             }
         }
 
-        let app_path = profile.app_path(name);
+        let app_path = p.app_path(name);
         let path = Path::new(app_path.as_ref());
         if !path.exists() {
             match which(app_path.as_ref()) {
-                Ok(path) => profile.path = Some(path.to_owned()),
+                Ok(path) => p.path = Some(path.to_owned()),
                 Err(_) => {
                     if !foreign {
                         return Err(Error::NotFound("Profile binary does not exist on system"));
@@ -314,25 +327,25 @@ impl Profile {
             }
         }
 
-        let inherits = profile
+        let inherits = p
             .inherits
             .take()
             .unwrap_or_else(|| std::iter::once("default").map(String::from).collect());
 
         for inherit in inherits {
-            profile.merge(Self::new(&inherit, &None, None, true)?.0)?;
+            p.merge(Self::new(&inherit, None, &None, None, true)?.0)?;
         }
 
         if let Some(config) = config {
-            if let Some(configuration) = &mut profile.configuration {
+            if let Some(configuration) = &mut p.configuration {
                 match configuration.remove(config) {
                     Some(conf) => {
                         let hooks = conf.hooks.clone();
-                        profile = profile.base(conf)?;
+                        p = p.base(conf)?;
                         if let Some(hooks) = hooks
                             && !hooks.inherit.unwrap_or(true)
                         {
-                            profile.hooks = Some(hooks);
+                            p.hooks = Some(hooks);
                         }
                     }
                     None => {
@@ -344,13 +357,11 @@ impl Profile {
             }
         }
 
-        feature::fabricate(&mut profile, name)?;
-        CACHE_STORE.borrow().dump(
-            &hash,
-            Object::Profile,
-            toml::to_string(&profile)?.as_bytes(),
-        )?;
-        Ok((profile, hash))
+        feature::fabricate(&mut p, name)?;
+        CACHE_STORE
+            .borrow()
+            .dump(&hash, Object::Profile, toml::to_string(&p)?.as_bytes())?;
+        Ok((p, hash))
     }
 
     /// Use another profile as the base for the caller.

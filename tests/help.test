@@ -1,0 +1,8 @@
+assert $ANTIMONY --help
+assert $ANTIMONY --version
+assert_fails $ANTIMONY
+assert_fails $ANTIMONY no_such_subcommand
+
+for SUBCOMMAND in run edit refresh integrate remove export import info; do
+  assert $ANTIMONY $SUBCOMMAND --help
+done

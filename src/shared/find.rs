@@ -139,6 +139,8 @@ fn basename(s: &str) -> &str {
 /// assert!(match_wildcard("*test*", "this is a test"));
 /// assert!(match_wildcard("test", "test"));
 /// assert!(match_wildcard("te*st", "tea test"));
+/// assert!(!match_wildcard("*test", "testy"));
+/// assert!(!match_wildcard("te*st", "texty"));
 /// ```
 #[allow(clippy::option_if_let_else, reason = "That is horrendous")]
 #[must_use]

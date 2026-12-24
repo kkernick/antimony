@@ -1,0 +1,14 @@
+features = ["electron", "localhost", "kf6", "tray"]
+
+[home]
+policy = "Enabled"
+
+[ipc]
+portals = ["Notifications"]
+
+[[hooks.pre]]
+name = "syncthing"
+type = "Profile"
+content = "syncthing"
+arguments = ["--refresh"]
+attach = true

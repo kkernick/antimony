@@ -1,0 +1,24 @@
+assert $ANTIMONY import --help
+
+assert_fails $ANTIMONY import no_such_file_xyz
+
+assert $ANTIMONY import files/valid/profiles/minimal.toml
+assert_file "$(user_store profiles)/minimal.toml"
+assert $ANTIMONY run minimal --dry
+rm -f "$(user_store profiles)/minimal.toml"
+
+assert $ANTIMONY import files/valid/profiles
+assert_file "$(user_store profiles)/minimal.toml"
+assert_file "$(user_store profiles)/env.toml"
+rm -rf "$(user_store profiles)"
+
+assert_fails $ANTIMONY import files/invalid/profiles/malformed.toml
+assert_fails $ANTIMONY import files/invalid/profiles/unknown-field.toml
+assert_fails $ANTIMONY import files/invalid/features/missing-name.toml -o feature
+
+assert $ANTIMONY import files/invalid/profiles
+
+assert $ANTIMONY import files/valid/features/minimal.toml -o feature
+assert_file "$(user_store features)/minimal.toml"
+
+rm -rf "$(user_store features)"

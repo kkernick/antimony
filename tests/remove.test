@@ -1,0 +1,21 @@
+assert $ANTIMONY remove --help
+
+assert_fails $ANTIMONY remove no_such_profile_xyz
+assert_fails $ANTIMONY remove --feature no_such_feature_xyz
+assert_fails $ANTIMONY remove --seccomp no_such_policy_xyz
+
+mkdir -p "$(user_store profiles)"
+cp "$AT_HOME/config/profiles/bash.toml" "$(user_store profiles)/bash.toml"
+assert $ANTIMONY remove bash
+assert_missing "$(user_store profiles)/bash.toml"
+
+mkdir -p "$(user_store features)"
+cp "$AT_HOME/config/features/shell.toml" "$(user_store features)/shell.toml"
+assert $ANTIMONY remove --feature shell
+assert_missing "$(user_store features)/shell.toml"
+
+cp "$AT_HOME/config/profiles/bash.toml" "$(user_store profiles)/bash.toml"
+assert $ANTIMONY remove
+assert_missing "$(user_store profiles)/bash.toml"
+
+rm -rf "$(user_store profiles)" "$(user_store features)"

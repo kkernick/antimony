@@ -3,34 +3,43 @@ assert $ANTIMONY refresh bash --dry
 assert $ANTIMONY refresh --hard bash --dry
 assert $ANTIMONY run bash --refresh --dry
 
+assert $ANTIMONY run bash --dry --features shell
+assert $ANTIMONY run bash --dry --conflicts shell
+assert $ANTIMONY run bash --dry --inherits bash
+assert $ANTIMONY run bash --dry --envs AT_TEST=1 --preserve-env true
+assert $ANTIMONY run bash --dry --seccomp permissive
+assert $ANTIMONY run bash --dry --network permissive
+assert $ANTIMONY run bash --dry --shared-ns user --permitted-ns pid
+assert $ANTIMONY run bash --dry --home-policy none --home-name ant-test --home-lock false --home-lock-policy abort
+assert $ANTIMONY run bash --dry --file-passthrough read-only
+assert $ANTIMONY run bash --dry --no-flatpak --disable-ipc
+assert $ANTIMONY run bash --dry --lockdown true
+assert $ANTIMONY run bash --dry --user-bus --system-bus
+assert $ANTIMONY run bash --dry --owns org.bash
+assert $ANTIMONY run bash --dry --temp /run
+assert $ANTIMONY run bash --dry --libraries "libz*"
+assert $ANTIMONY run bash --dry --directories "b*"
+assert $ANTIMONY run bash --dry --no-sof
+assert $ANTIMONY run bash --dry --path /usr/bin/sleep -- 0.1
+
+assert_str "$($ANTIMONY run bash --dir /tmp --path /usr/bin/pwd)" "/tmp"
+
 MESSAGE="Hello, world!"
 assert_str "$($ANTIMONY run bash --binaries echo --sandbox-args="# echo ${MESSAGE} !")" "$MESSAGE"
+
+assert_contains "$($ANTIMONY run bash --binaries env --envs AT_TEST=hello --sandbox-args="# env !")" "AT_TEST=hello"
 
 FILE="/tmp/test.txt"
 echo "$MESSAGE" > $FILE
 assert_str "$($ANTIMONY run bash --ro "$FILE" --binaries cat --sandbox-args="# cat $FILE !")" "$MESSAGE"
 rm $FILE
 
-if [[ -f /usr/bin/sleep ]]; then
-  assert $ANTIMONY run bash --path /usr/bin/sleep -- 0.1
-fi
-
-assert_str "$($ANTIMONY run bash --dir /tmp --path /usr/bin/pwd)" "/tmp"
-assert $ANTIMONY run bash --lockdown true --dry
-assert $ANTIMONY run bash --user-bus --system-bus --dry
-assert $ANTIMONY run bash --owns org.bash --dry
-assert $ANTIMONY run bash --temp /run --dry
-assert $ANTIMONY run bash --libraries "libz*" --dry
-assert $ANTIMONY run bash --directories "b*" --dry
-assert $ANTIMONY run bash --no-sof --dry
-assert $ANTIMONY run bash --namespaces all --dry
-
-for PROFILE in $(ls files/valid/profiles/*); do
-  assert $ANTIMONY run $PROFILE --dry
+for PROFILE in files/valid/profiles/*.toml; do
+  assert $ANTIMONY run "$PROFILE" --dry
+done
+for PROFILE in files/invalid/profiles/*.toml; do
+  assert_fails $ANTIMONY run "$PROFILE"
 done
 
-assert ! $ANTIMONY run no_such_program
-assert ! $ANTIMONY refresh no_such_program
-for PROFILE in $(ls files/invalid/profiles/*); do
-  assert ! $ANTIMONY run $PROFILE
-done
+assert_fails $ANTIMONY run no_such_program
+assert_fails $ANTIMONY refresh no_such_program
