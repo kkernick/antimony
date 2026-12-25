@@ -1,4 +1,4 @@
-name = "CGroup"
+name = "cgroup"
 description = "Share the host CGroup"
 
 [namespaces]

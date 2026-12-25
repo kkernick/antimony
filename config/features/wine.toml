@@ -10,10 +10,7 @@ Therefore, the procedure for running something like Battle.Net (battle.toml), is
 2. Run the installer via wine in the sandbox (i.e `wine ~/Downloads/battle.net.exe`)
 3. Exit out of the sandbox, then run the profile normally.
 """
-caveat = "This feature requires vast permissions"
-requires = ["xorg", "fonts", "vulkan", "udev", "bin", "wayland", "dri", "locale", "ld", "machine-id"]
-conflicts = ["hardened_malloc"]
-devices = ["/dev"]
+requires = ["win"]
 sandbox_args = ["wine"]
 
 [libraries]

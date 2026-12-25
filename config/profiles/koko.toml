@@ -1,5 +1,5 @@
 id = "org.kde.koko"
-features = ["kf6", "qt6-qml", "qt6-sql"]
+features = ["kf6-kio", "kf6-purpose", "kf6-kfilemetadata", "kf6-kwindowsystem", "kf6-qml", "qt6-sql", "qt6-location", "qt6-multimedia"]
 
 [home]
 policy = "Enabled"

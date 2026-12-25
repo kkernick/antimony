@@ -1,4 +1,1 @@
-features = ["electron", "secrets", "xdg-open", "https", "dns", "tray"]
-
-[home]
-policy = "Enabled"
+inherits = ["electron-mail"]

@@ -1,6 +1,5 @@
 name = "python"
 description = "Provide Python"
-requires = ["ld"]
 binaries = ["python"]
 
 [libraries]

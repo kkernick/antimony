@@ -55,18 +55,18 @@ sockets = ["/var/run/libvirt"]
 ```
 
 
-2. You want more granular control over which ports the sandbox can bind to locally, and connect to remotely. By default, if you do not specify ports, *all* ports will be allowed (With exception, for example, the `https` feature only allows connecting to `443`). The `ipc.ports` field provides `bind` and `connect` fields. For example, if you are serving on a specific port, you can enforce that the process cannot bind to any other port:
+2. You want more granular control over which ports the sandbox can bind to locally, and connect to remotely. By default, if you do not specify ports, *all* ports will be allowed (With exception, for example, the `https` feature only allows connecting to `443`). The `ipc.network` field provides `bind` and `connect` fields. For example, if you are serving on a specific port, you can enforce that the process cannot bind to any other port:
 
 ```toml
 features = ["network"]  
 arguments = ["--port", "8080"]  
   
-[ipc.ports]  
+[ipc.network]  
 bind = [8080]
 ```
 
 > [!warning]
-> Antimony handles port restrictions under a open-if-undefined scheme. If you have specified no ports to restrict, then *all* ports will be allowed. Additionally, it should be noted that merely defining allowed ports does *not* provide access to the Network Namespace and host networking files. You will need to provide the `network` feature. Then, if you want to restrict the networking with more granularity, define the `ipc.ports` field. If your Landlock ABI does not support network restrictions, the fields are disregarded.
+> Antimony handles port restrictions under a open-if-undefined scheme. If you have specified no ports to restrict, then *all* ports will be allowed. Additionally, it should be noted that merely defining allowed ports does *not* provide access to the Network Namespace and host networking files. You will need to provide the `network` feature. Then, if you want to restrict the networking with more granularity, define the `ipc.network` field. If your Landlock ABI does not support network restrictions, the fields are disregarded.
 
 
 For more information, see [IPC](./IPC.md)

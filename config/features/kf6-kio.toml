@@ -1,0 +1,6 @@
+name = "kf6-kio"
+description = "KIO worker plugins, URI filters, thumbnailer plugins, and helper binaries"
+requires = ["qt6"]
+
+[libraries]
+directories = ["qt6/plugins/kf6/kio", "qt6/plugins/kf6/urifilters", "qt6/plugins/kf6/thumbcreator", "kf6"]

@@ -1,0 +1,6 @@
+name = "kf6-qml"
+description = "KDE QML modules (org.kde.*)"
+requires = ["qt6-qml"]
+
+[libraries]
+directories = ["qt6/qml/org"]

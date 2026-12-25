@@ -1,5 +1,5 @@
 id = "com.obsproject.Studio"
-features = ["pipewire", "python", "sdl", "qt6", "vaapi", "tray"]
+features = ["pipewire", "python", "sdl", "qt6", "tray"]
 binaries = ["obs-ffmpeg-mux"]
 
 [home]

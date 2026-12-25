@@ -9,6 +9,10 @@ name = "feature"
 # the name and description are optional
 description = ""
 
+# You can add an optional note string to document anything about your feature. Treat it like
+# documentation; antimony does not use it.
+# notes = ""
+
 # The conditional is an optional shell-command that must return 0 for the feature to be included.
 # This can be used to ensure a optional resource is installed on the system.
 # conditional = ""
@@ -81,7 +85,7 @@ description = ""
 # policy = "Notifying"
 #
 # Control the internal filter. It would be better to exempt the needed syscalls in allowed/via features. This should
-# only be used as either a last restort, or where SECCOMP cannot be used in any capacity.
+# only be used as either a last resort, or where SECCOMP cannot be used in any capacity.
 # no_internal = false
 #
 # Allow rules to apply to the external filter and abjuncted from the internal filter list.
@@ -89,6 +93,11 @@ description = ""
 #
 # Deny rules to apply to the internal filter
 # denied = []
+
+# Landlock is an LSM that enforces mandatory access control over filesystem and network
+# resources. Antimony enables it opportunistically when the kernel supports it. Set this to
+# false to disable it, or true to require it (fatally erroring if it cannot be enforced).
+# landlock = false
 
 # Namespaces: "All", "User", "Ipc", "Pid", "Net", "Uts", "CGroup"
 # [namespaces]
@@ -146,9 +155,9 @@ description = ""
 # name = "name"
 #
 # Where the home should be mounted in the sandbox.
-# path = ~/antimony
+# path = "~/antimony"
 #
-# Antimony can optionally lock the home folder with a cooperative futex. This means the folder doesn't
+# Antimony can optionally lock the home folder with a cooperative flock. This means the folder doesn't
 # actually become inaccessible or restricted, but programs that look and respect this lock (i.e other
 # Antimony instances) can return an error. Some profiles, like Chromium, get upset if you try and run
 # multiple instances, so this lock can be an alternative to Overlay that will raise an error if an
@@ -157,15 +166,15 @@ description = ""
 #
 # By default, Antimony will prompt the user should a running instance already have a lock on the home folder.
 # However, you can override this default should there be an obvious action to take.
-# lock_policy = Notify
+# lock_policy = "Notify"
 #
 # With Overlay, the existing Home is simply mounted with a Temporary Overlay place on top. This prevents the two
 # instances from conflicting over the home, as the newer instances' writes will simply be discarded. However, the
 # underlying, first instance, will still be able to make changes that successive instances may have issue with.
-# lock_policy = Overlay
+# lock_policy = "Overlay"
 #
 # Self-explanatory. If there should never be two running instances just abort.
-# lock_policy = Abort
+# lock_policy = "Abort"
 
 # IPC is mediated via xdg-dbus-proxy, allowing selective communication--particularly for Portals. For more
 # information, see xdg-dbus-proxy's manual page.
@@ -215,16 +224,16 @@ description = ""
 #
 # The mode for the SECCOMP notifier. By default, disabled--unless a destination is defined in
 # allowed or denied, in which case it defaults to Enforcing.
-# monitor = Disabled
+# monitor = "Disabled"
 #
 # All new domains are saved to the SECCOMP database and allowed.
-# monitor = Permissive
+# monitor = "Permissive"
 #
 # All new domains are denied with EPERM.
-# monitor = Enforcing
+# monitor = "Enforcing"
 #
 # All new domains require a user notification prompt to decide on the action.
-# monitor = Notifying
+# monitor = "Notifying"
 #
 # What ports the application is permitted to bind to locally.
 # bind = []
@@ -430,14 +439,14 @@ description = ""
 # [parent]
 #
 # A Profile Hook runs another Profile.
-# type = Profile
+# type = "Profile"
 #
 # Content is the profile name.
 # content = "chromium"
 #
 # arguments = []
 # env = false
-# can_fail
+# can_fail = false
 # new_privileges = false
 # capture_output = false
 # capture_error = false

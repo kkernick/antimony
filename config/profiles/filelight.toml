@@ -1,5 +1,5 @@
 id = "org.kde.filelight"
-features = ["qt6-qml", "kf6"]
+features = ["kf6-kio", "kf6-qml"]
 
 [home]
 policy = "Enabled"

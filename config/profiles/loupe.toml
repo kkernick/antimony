@@ -1,5 +1,5 @@
 id = "org.gnome.Loupe"
-features = ["libadwaita", "gdk-pixbuf"]
+features = ["libadwaita"]
 
 [home]
 policy = "Enabled"

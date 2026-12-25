@@ -1,6 +1,7 @@
 name = "glycin"
 description = "Gnome Image Loading."
 requires = ["flatpak-spawn", "gir"]
+conflicts = ["hardened_malloc"]
 binaries = ["prlimit"]
 
 [libraries]

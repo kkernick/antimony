@@ -1,0 +1,5 @@
+name = "kf6-themes"
+description = "KDE theme plugins for Qt6 applications"
+
+[libraries]
+directories = ["qt6/plugins/kiconthemes6", "qt6/plugins/styles", "qt6/plugins/platformthemes"]

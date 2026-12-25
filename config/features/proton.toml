@@ -1,9 +1,7 @@
 name = "proton"
 description = "Wine for Steam"
 notes = "See the Wine feature."
-requires = ["xorg", "fonts", "vulkan", "udev", "bin", "wayland", "dri", "locale", "ld", "machine-id"]
-conflicts = ["hardened_malloc"]
-devices = ["/dev"]
+requires = ["win"]
 sandbox_args = ["/usr/share/steam/compatibilitytools.d/proton-cachyos/files/bin/wine"]
 
 [libraries]

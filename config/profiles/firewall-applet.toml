@@ -1,4 +1,4 @@
-features = ["python", "gdk-pixbuf", "kf6", "gir", "tray"]
+features = ["python", "gdk-pixbuf", "kf6", "tray"]
 
 [ipc]
 system_bus = true

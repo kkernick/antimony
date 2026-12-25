@@ -10,7 +10,7 @@ Antimony’s default home is protected from frivolous modification, so you’ll 
 antimony edit my_profile
 ```
 
-With the name of the profile provided as `my_profile`. This will open up an instance of your default editor (Specified via `EDITOR`, or defaulting to a series of commonly installed ones), allowing you to specify all the various attributes of the application. While the new profile documentation can look intimidating, Antimony needs very little information to properly confine a profile. Simple binaries, like `bash` and command line utilities, do not need profiles *at all*. If the argument to `antimony run` does not point to a valid Profile name, it is assumed to be a binary, and will run it (See [The Command Line Profile](Defaults.md). For example, there is no `zsh` profile defined, but this works:
+With the name of the profile provided as `my_profile`. This will open up an instance of your default editor (Specified via `EDITOR`, or defaulting to a series of commonly installed ones), allowing you to specify all the various attributes of the application. While the new profile documentation can look intimidating, Antimony needs very little information to properly confine a profile. Simple binaries, like `bash` and command line utilities, do not need profiles *at all*. If the argument to `antimony run` does not point to a valid Profile name, it is assumed to be a binary, and will run it (See [The Command Line Profile](Defaults.md)). For example, there is no `zsh` profile defined, but this works:
 
 ```bash
 antimony run zsh
@@ -19,12 +19,12 @@ antimony run zsh
 Antimony only needs help in three areas:
 1. Runtime Dependencies: If your program loads libraries at runtime, calls binaries, or accesses files, Antimony will need you to provide them.
 2. IPC: If you want your program to communicate with others, whether that be interaction with your Desktop Environment via Portals, or through the System Bus, you’ll have to provide them.
-3. Runtime Requirements: If your program needs to connect to the internet/network, has a unique desktop file name and you want to integrate it into the environment, or has a executable not located in your PATH, you’ll need to specify them as well.
+3. Runtime Requirements: If your program needs to connect to the internet/network, has a unique desktop file name and you want to integrate it into the environment, or has an executable not located in your PATH, you’ll need to specify them as well.
 
 An important design philosophy of Antimony is that by default, the sandbox is completely restrictive. The above `zsh` call has no access to IPC, host files, or libraries outside of those needed to run `zsh`. The onus is on the user/administrator to make the decision on what features of the host should be provided to the sandbox.
 
 ### Features
-Rather than requiring users to specify all the various requirements for a Profile, they can instead use preexisting *Features*, which encompass a collection of files, resources, and functionality under a name. There a lot of features, which you can view via `antimony info --feature`, but the general idea is to encapsulate a common feature of an application to reduce duplication and work. Examples include:
+Rather than requiring users to specify all the various requirements for a Profile, they can instead use preexisting *Features*, which encompass a collection of files, resources, and functionality under a name. There a lot of features, which you can view via `antimony info -o feature`, but the general idea is to encapsulate a common feature of an application to reduce duplication and work. Examples include:
 * `gtk3`, `gtk4` and `libadwaita` for the feature set of GTK applications
 * `qt5`, `qt6` and `kf6` for the feature set of QT/KDE applications.
 * `electron` for Chromium and Electron Applications

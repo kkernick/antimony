@@ -1,0 +1,6 @@
+name = "qt6-printsupport"
+description = "Qt6 print support backend plugins (CUPS)"
+requires = ["qt6"]
+
+[libraries]
+directories = ["qt6/plugins/printsupport"]

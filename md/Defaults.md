@@ -45,7 +45,7 @@ antimony run zsh --binaries cat ls vim
 
 Relevant to this document, however, is that the Command Line defines its own profile, separate from the profile that may or may not exist attached to the name you provide—`zsh` in this case. The important distinction is that the order of operations is reversed in this case: the command line takes precedence.
 
-So, if your Default profile defines `seccomp = "Permissive"`, and the profile itself defined it as `"Enforcing"`, but you ran the profile with:
+So, if your Default profile defines `seccomp.policy = "Permissive"`, and the profile itself defined it as `"Enforcing"`, but you ran the profile with:
 
 ```bash
 antimony run profile --seccomp disabled

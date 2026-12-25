@@ -7,7 +7,7 @@ Hooks are run as the regular user (i.e. the user invoking Antimony).
 >[!note] 
 >Antimony already prepares and cleans up the sandbox; you do not need to use hooks to manage the sandbox state yourself.
 
-Hooks are defined in the profile, particularly using either the `[[hooks.pre]]` or `[[hooks.post]]` header. Hooks are evaluated and executed in the order they appear in the profile. You can define as many hooks are necessary. For example:
+Hooks are defined in the profile, particularly using either the `[[hooks.pre]]` or `[[hooks.post]]` header. Hooks are evaluated and executed in the order they appear in the profile. You can define as many hooks as necessary. For example:
 
 ```toml
 [[hooks.pre]]  
@@ -76,7 +76,7 @@ The setting is optional, and defaults to `false`.
 
 By default, if any hook fails, Antimony will bail execution. For Pre-Hooks, this means the sandbox will not launch. For Post-Hooks, this will abort before sandbox cleanup. 
 
-If your hook is not essential, this behavior can be relaxed by setting the `no_fail` flag.  Failures in hooks will be ignored.
+If your hook is not essential, this behavior can be relaxed by setting `can_fail = true`. Failures in hooks will be ignored.
 
 ## New Privileges
 

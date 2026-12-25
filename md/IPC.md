@@ -24,7 +24,7 @@ One of Antimony's most powerful means of system integration is by permitting acc
 1. A Desktop Environment that exposes various functions, such as a File Chooser or access to the Camera, through a standardized DBus Interface. Almost every popular DE supports this to various degrees.
 2. A mediating proxy that only permits a certain subset of DBus communications to be allowed from the sandbox to host.
 
-Antimony uses the same technology as Flatpak with the `xdg-dbus-proxy`, and it is automatically launched if you specify *any* DBus permissions in the `[ipc]` field (Or any other feature does), specifically the `portals`, `sees`, `talks`, `owns`, and `calls` field. Usually, you'll only need to configure the `portals` field with the various Portals your application needs. Portals are much preferred over mounting large swaths of the host filesystem for resources like `/dev` for your webcam, or `/home` for your files. Instead, you can use the `Camera` or `ScreenShare` portal to permit access to your webcam or screen, and `FileChooser` to permit access to a single file as-needed, rather than your entire home folder just in case you happen to need a certain file within it. 
+Antimony uses the same technology as Flatpak with the `xdg-dbus-proxy`, and it is automatically launched if you specify *any* DBus permissions in the `[ipc]` field (Or any other feature does), specifically the `portals`, `sees`, `talks`, `owns`, and `calls` field. Usually, you'll only need to configure the `portals` field with the various Portals your application needs. Portals are much preferred over mounting large swaths of the host filesystem for resources like `/dev` for your webcam, or `/home` for your files. Instead, you can use the `Camera` or `ScreenCast` portal to permit access to your webcam or screen, and `FileChooser` to permit access to a single file as-needed, rather than your entire home folder just in case you happen to need a certain file within it. 
 
 Antimony spawns the proxy in its own isolated sandbox with access to the user bus on your host. You can further restrict the proxy's sandbox with the `ipc.harden` boolean, which enables SOF, SECCOMP, and Landlock to the sandbox. For most purposes this is unnecessary, but is a useful defense-in-depth tool if you can accept the performance cost.
 
@@ -111,7 +111,7 @@ Like traditional syscall monitoring, you can specify the *Policy* to use for net
 1. `Disabled` or unset to disable networking (See below for exception)
 2. `Permissive` will save newly encountered domains to the *Database*, such that they will be permitted on future connections
 3. `Enforcing` will only allow connections to the domains specified in the unified ruleset. New domains will be denied with `-EPERM`.
-4. `Notifying` will permit and deny domains specified in the combined ruleset, with unknown domains being resolved by the monitor spawning a Notification tho ask the user for the desired action.
+4. `Notifying` will permit and deny domains specified in the combined ruleset, with unknown domains being resolved by the monitor spawning a Notification to ask the user for the desired action.
 
 You can specify static rules in the `ipc.network.allowed` for permitted destinations, and `ipc.network.denied` for disallowed destinations. Note that if either `allowed` or `denied` is defined, but no policy has been defined via `monitor`, Antimony will default to `Enforcing`. 
 
@@ -127,12 +127,12 @@ It should also be noted that `Notifying` only works on systems with a graphical 
 ## Wayland/X.org
 
 For graphical applications, there are two primary windowing systems:
-* Wayland: Most modern applications use this method, and it is the preferred system. Wayland clients are isolated from each other, ensuring that a sandboxed application cannot feasibly use the Wayland socket as a means to gain unapproved privilige or sandbox escape.
+* Wayland: Most modern applications use this method, and it is the preferred system. Wayland clients are isolated from each other, ensuring that a sandboxed application cannot feasibly use the Wayland socket as a means to gain unapproved privilege or sandbox escape.
 * X.Org: Supported by practically *everything*, including Wayland-only environments via XWayland. However, X.Org does not offer client-isolation. Clients can readily access other clients, which can pose a considerable risk for sandbox security.
 
 You should *almost always* use Wayland. X.Org poses a considerable sandbox risk and should not be used lightly. The `xorg` feature, therefore, should be used sparingly.
 
-For Wayland, Antimony can further enchance sandbox isolation with the `security-context-v1` protocol. For supported Wayland Compositors (e.g KDE), this provides additional security controls (Dependent on the compositor). For compositors that don't implement the protocol (e.g GNOME), the direct wayland socket is provide instead. This functionality is automatically enabled should the environment support it, and adding the `wayland` feature is all that is required.
+For Wayland, Antimony can further enhance sandbox isolation with the `security-context-v1` protocol. For supported Wayland Compositors (e.g KDE), this provides additional security controls (Dependent on the compositor). For compositors that don't implement the protocol (e.g GNOME), the direct wayland socket is provided instead. This functionality is automatically enabled should the environment support it, and adding the `wayland` feature is all that is required.
 
 >[!note] 
 > The existence of the `security-context` protocol does not mean Wayland is necessarily insecure for sandboxing. Some Compositors opt-out of implementation *specifically because* Wayland is already secure, and does not need sandbox-awareness. `security-context` was specifically designed for Compositors that expose some functionality that could be sandbox-sensitive.

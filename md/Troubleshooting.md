@@ -81,7 +81,7 @@ Run `antimony run $NAME --feature debug-shell` to drop into a shell within the s
 ### The Profile is Using an Unsupported/Unconfigured Security Feature
 
 Particularly:
-* If you’re using `seccomp = "Enforcing"`, ensure you have properly generated a complete profile with `Notifying`/`Permissive` first.
+* If you’re using `seccomp.policy = "Enforcing"`, ensure you have properly generated a complete profile with `Notifying`/`Permissive` first.
 * Some features, like `hardened_malloc` can cause programs to misbehave—especially when enforced globally as Antimony does. Many features, like `glycin` explicitly conflict with this, but you may need to provide a `conflicts = ["hardened_malloc"]`  to the profile.
 * Your program executes programs outside the typical binary roots, or fetches and runs applications. For example, Zed downloads extensions/LSPs to `.local/share/zed` and executes them; Antimony blocks this using Landlock. If you trust the program, you can allow this behavior in the `files.permissions` field:
 
@@ -110,7 +110,7 @@ Some features will ask for such restrictions, and given the whitelisting approac
 
 These will pin-point the security system that is causing your problem. From there, you can add the necessary definitions to your profile by following the [IPC](./IPC.md) documentation. However, for a quick rundown:
 * The `network` feature permits *all* traffic across *all* ports.
-* The `lan` feature only permits local hostnames (i.e `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8`)
+* The `lan` feature only permits private networks (i.e `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8`)
 * The `localhost` feature only permits intra-machine networking (i.e `127.0.0.1` and `::1`)
 * The `https` feature only permits connections to `443`
 * The `dns` feature only permits connections to `53`

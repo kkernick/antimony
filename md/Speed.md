@@ -15,7 +15,7 @@ The configuration of Antimony’s installation can have a profound effect on per
 2. *Run Time*: The most important performance consideration is the privileges given to the `antimony` executable, and the location of `AT_HOME`. By default, Antimony creates hard-links for library files in a cache located within `AT_HOME`. If it cannot do this then it will create copies in `/tmp`. This has a drastic toll on performance.
 
 >[!warning]
->Creating files in `/tmp` can have security considerations on top of performance if Antimony is not `setuid`. If running as a regular user, Antimony’s cache folder will globally accessible to all programs running as the user. With `setuid`, Antimony can protect write-access to to its temporary cache.
+>Creating files in `/tmp` can have security considerations on top of performance if Antimony is not `setuid`. If running as a regular user, Antimony’s cache folder will globally accessible to all programs running as the user. With `setuid`, Antimony can protect write-access to its temporary cache.
 
 The following table illustrates the relative performance of applying various configurations. Note that the new-features column applies to all subsequent columns (So after `--system` is first mentioned, it is implied in all further tests).
 
@@ -63,11 +63,11 @@ id: ConfigCold
 *Normalized to a Debug, Non-System Build*.
 ### Older Implementations
 
-Antimony is the final iteration of a several-year-long project to create fast, usable, and function sandboxes for Linux. This project initially started as a Shell Script, borrowing from an example provided on the [Arch Wiki](https://wiki.archlinux.org/title/Bubblewrap) describing a way to coordinate a `bubblewrap` invocation with `xdg-dbus-proxy` to get Portals to work outside of Flatpak. That script eventually became too complicated, and turned into SB, a Python program. Speed and complexity eventually lead to a re-implementation in C++. 
+Antimony is the final iteration of a several-year-long project to create fast, usable, and functional sandboxes for Linux. This project initially started as a Shell Script, borrowing from an example provided on the [Arch Wiki](https://wiki.archlinux.org/title/Bubblewrap) describing a way to coordinate a `bubblewrap` invocation with `xdg-dbus-proxy` to get Portals to work outside of Flatpak. That script eventually became too complicated, and turned into SB, a Python program. Speed and complexity eventually lead to a re-implementation in C++. 
 
 Antimony breaks off from SB (Only sharing a name and general goal), allowing a stark departure from the shell script roots. Despite that, all three programs serve the same purpose, and can thus be bench-marked against each other. 
 
-All test are run on an identical, Arch Virtual Machine. The raw numbers are not important—the difference between them are.
+All tests are run on an identical, Arch Virtual Machine. The raw numbers are not important—the difference between them are.
 
 | Profile Hot | SB  | SB++  | Antimony | Improvement |
 | ----------- | --- | ----- | -------- | ----------- |
@@ -112,7 +112,7 @@ We can also see how the performance of Antimony has evolved over releases. Attac
 >These values provide a general gauge of performance over time, but do not take into consideration new features or the fact that earlier bugs may have allowed files to be missed, which could be seen here as better performance.
 
 > [!info] 
-> Versions 2.1.0 to 2.2.1 had a regression where both hot/dry implemented a naive wait for one second. Versions 2.2.2 to 2.4.3 reduced this to only 100ms. Both delays has been removed for consistency and to not skew the chart.
+> Versions 2.1.0 to 2.2.1 had a regression where both hot/dry implemented a naive wait for one second. Versions 2.2.2 to 2.4.3 reduced this to only 100ms. Both delays have been removed for consistency and to not skew the chart.
 
 >[!note]
 >Versions prior to 2.5.0 use a SECCOMP sandbox for compatibility. This *slighly* skews older benchmarks to have better results than later results (As there is no waiting for IPC,  SOF hardlinking/copying is effectively skipped, and the sandbox immediately terminates because of the SOF not existing, rather than using a shim). This is slightly counterbalanced by having to run a Notifier on the benchmark sandbox. Though later versions correctly support the sandboxed environments, versions immediately after 2.5.0 do not, thus the SECCOMP sandbox has been disabled after that point for consistency, even if there may be a slight difference in measurement pre 2.5.0 and post 2.5.0.
@@ -237,7 +237,7 @@ spanGaps: true
 > Versions 4.1.0 to 5.0.1 omitted `sh` as refreshing could only work on binaries with a profile defined.
 
 < 2.5.0: `cargo bencher chromium zed okular syncthing sh --recipe release --seccomp --checkout tags/VERSION -- --bench refresh`
-2.5.0 and Later: `cargo bencher chromium zed okular syncthing sh --recipe release --checkout tags/VERSION -- ---bench refresh`
+2.5.0 and Later: `cargo bencher chromium zed okular syncthing sh --recipe release --checkout tags/VERSION -- --bench refresh`
 
 |       | Refresh |
 | ----- | ------- |

@@ -1,5 +1,5 @@
 id = "io.bassi.Amberol"
-features = ["pipewire", "libadwaita", "gst", "mpris", "vaapi"]
+features = ["pipewire", "libadwaita", "gst", "mpris"]
 
 [home]
 policy = "Enabled"

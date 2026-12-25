@@ -1,6 +1,6 @@
 path = "Ladybird"
 id = "org.ladybird.Ladybird"
-features = ["qt6-qml", "dns", "qt6", "https"]
+features = ["qt6-qml", "dns", "https"]
 binaries = ["wasm", "js"]
 
 [home]

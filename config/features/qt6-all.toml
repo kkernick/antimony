@@ -1,0 +1,7 @@
+name = "qt6-all"
+description = "The entire Qt6 directory tree"
+caveat = "This adds the entire qt6 directory; it has a fairly large performance cost, with the more granular Qt/KF6 features providing a smaller footprint."
+requires = ["qt6"]
+
+[libraries]
+directories = ["qt6"]

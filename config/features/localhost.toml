@@ -3,4 +3,4 @@ description = "Permit local net traffic"
 requires = ["network"]
 
 [ipc.network]
-allowed = ["127.0.0.1", "localhost"]
+allowed = ["127.0.0.1", "::1", "localhost"]

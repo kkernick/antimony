@@ -1,5 +1,5 @@
 id = "org.kde.gwenview"
-features = ["qt6-multimedia", "kf6"]
+features = ["qt6-multimedia", "kf6-kio", "kf6-purpose", "kf6-kwindowsystem", "kf6-kfilemetadata", "qt6-printsupport"]
 
 [home]
 policy = "Enabled"

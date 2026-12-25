@@ -65,7 +65,7 @@ Finally, you may want to consider defining a home policy. By default, the sandbo
 
 Some applications do not having more than one instance running. While some, like Gnome applications, can coordinate this using IPC, others—particularly Electron—cannot do their typical checks within the sandbox, and can cause the second instance to spew errors. To fix this, you can ask Antimony to enforce that single-instance policy itself. 
 
-The `home.lock` boolean will ask Antimony to use a `futex` lock that other instances can cooperatively block on. By default, this will cause subsequent instances to prompt you and what do to. If you already know the default option, you can specify `home.lock-policy` to apply it automatically. See [Home](./Home.md) for more details.
+The `home.lock` boolean will ask Antimony to use a `flock` lock that other instances can cooperatively block on. By default, this will cause subsequent instances to prompt you on what to do. If you already know the default option, you can specify `home.lock_policy` to apply it automatically. See [Home](./Home.md) for more details.
 
 ## Runtime Fixes
 
@@ -148,7 +148,7 @@ Some general guidance:
 
 1. Do not blindly use features to make the list smaller. The `/etc` feature brings in the entire host `/etc`. `wine` is for running Windows applications underneath Wine, and includes many other files.
 2. If you only need `passwd`, use the `passwd` feature; if you only need a small handful of files, provide them directly, or their parent. 
-3. Read about the feature with `antimony info --feature $FEATURE` for its description and the resources it provides to see if it may be a good fit.
+3. Read about the feature with `antimony info -o feature $FEATURE` for its description and the resources it provides to see if it may be a good fit.
 
 *** 
 

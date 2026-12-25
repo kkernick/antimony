@@ -1,6 +1,5 @@
 name = "gtksourceview"
 description = "GTK Syntax Highlighting"
-requires = ["gtk4"]
 
 [libraries]
 files = ["libgtksourceview*"]

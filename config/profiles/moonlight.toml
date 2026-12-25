@@ -1,5 +1,5 @@
 id = "com.moonlight_stream.Moonlight"
-features = ["pipewire", "qt6-qml", "sdl", "vulkan", "qt6-network", "vaapi", "lan"]
+features = ["pipewire", "qt6-qml", "sdl", "vulkan", "qt6-network", "lan"]
 
 [home]
 policy = "Enabled"

@@ -1,0 +1,6 @@
+name = "qt6-texttospeech"
+description = "Qt6 text-to-speech backend plugins"
+requires = ["qt6"]
+
+[libraries]
+directories = ["qt6/plugins/texttospeech"]

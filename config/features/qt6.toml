@@ -1,12 +1,12 @@
 name = "qt6"
 description = "Provide necessary files for QT6 applications"
-requires = ["dri", "fonts", "locale", "themes", "mime", "vaapi", "wayland"]
+requires = ["dri", "fonts", "locale", "themes", "mime", "vaapi", "wayland", "kf6-themes"]
 
 [environment]
 QT_QPA_PLATFORM = "wayland"
 
 [libraries]
-directories = ["qt6/plugins/wayland-*", "qt6/plugins/iconengines", "qt6/plugins/imageformats", "qt6/plugins/platform*", "qt6/plugins/styles", "qt6/plugins/kiconthemes6"]
+directories = ["qt6/plugins/wayland-*", "qt6/plugins/iconengines", "qt6/plugins/imageformats", "qt6/plugins/platforms", "qt6/plugins/platforminputcontexts"]
 
 [files.user]
 ro = ["$XDG_CONFIG_HOME/kdedefaults", "$XDG_CONFIG_HOME/kde.org", "$XDG_CONFIG_HOME/kdeglobals", "$XDG_CONFIG_HOME/breezerc", "$XDG_CONFIG_HOME/Trolltech.conf"]

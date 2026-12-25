@@ -20,7 +20,7 @@
 # Where to execute the application from within the sandbox. Usually, you won't need
 # to modify this, but some applications expect to be run from a specific location,
 # and use relative paths.
-# dir = /home/antimony
+# dir = "/home/antimony"
 
 # Lockdown mode offers an enhanced security barrier from typical operations by running sandboxes
 # in an isolated, permissive-less environment under a dedicated lockdown user. This differs from
@@ -38,6 +38,11 @@
 # Under lockdown, the attack would be thwarted, as the user only has access to /usr/share/antimony/lockdown.
 # lockdown = false
 
+# Landlock is an LSM that enforces mandatory access control over filesystem and network
+# resources. Antimony enables it opportunistically when the kernel supports it. Set this to
+# false to disable it, or true to require it (fatally erroring if it cannot be enforced).
+# landlock = false
+
 # The id defaults to the name of the profile, and is used internally, and for desktop
 # integration. If your profile is for a graphical application, this value should match
 # the desktop file installed in /usr/share/applications, which in many cases is
@@ -53,7 +58,7 @@
 #   * "xdg-open": To open Files/URIs on the host with the default application.
 #   * "locale": For system locale
 #   * "secrets": To use your DE's password store (gnome-keyring, kwallet) to store secrets.
-# Use `antimony info --feature` to see all available features.
+# Use `antimony info -o feature` to see all available features.
 # features = []
 
 # Conflicts define features that cannot be included in the profile. This bars them from
@@ -89,7 +94,7 @@
 # policy = "Notifying"
 #
 # Control the internal filter. It would be better to exempt the needed syscalls in allowed/via features. This should
-# only be used as either a last restort, or where SECCOMP cannot be used in any capacity.
+# only be used as either a last resort, or where SECCOMP cannot be used in any capacity.
 # no_internal = false
 #
 # Allow rules to apply to the external filter and abjuncted from the internal filter list.
@@ -203,9 +208,9 @@
 # name = "name"
 #
 # Where the home should be mounted in the sandbox.
-# path = ~/antimony
+# path = "~/antimony"
 #
-# Antimony can optionally lock the home folder with a cooperative futex. This means the folder doesn't
+# Antimony can optionally lock the home folder with a cooperative flock. This means the folder doesn't
 # actually become inaccessible or restricted, but programs that look and respect this lock (i.e other
 # Antimony instances) can return an error. Some profiles, like Chromium, get upset if you try and run
 # multiple instances, so this lock can be an alternative to Overlay that will raise an error if an
@@ -214,15 +219,15 @@
 #
 # By default, Antimony will prompt the user should a running instance already have a lock on the home folder.
 # However, you can override this default should there be an obvious action to take.
-# lock_policy = Notify
+# lock_policy = "Notify"
 #
 # With Overlay, the existing Home is simply mounted with a Temporary Overlay place on top. This prevents the two
 # instances from conflicting over the home, as the newer instances' writes will simply be discarded. However, the
 # underlying, first instance, will still be able to make changes that successive instances may have issue with.
-# lock_policy = Overlay
+# lock_policy = "Overlay"
 #
 # Self-explanatory. If there should never be two running instances just abort.
-# lock_policy = Abort
+# lock_policy = "Abort"
 
 # IPC is mediated via xdg-dbus-proxy, allowing selective communication--particularly for Portals. For more
 # information, see xdg-dbus-proxy's manual page.
@@ -272,16 +277,16 @@
 #
 # The mode for the SECCOMP notifier. By default, disabled--unless a destination is defined in
 # allowed or denied, in which case it defaults to Enforcing.
-# monitor = Disabled
+# monitor = "Disabled"
 #
 # All new domains are saved to the SECCOMP database and allowed.
-# monitor = Permissive
+# monitor = "Permissive"
 #
 # All new domains are denied with EPERM.
-# monitor = Enforcing
+# monitor = "Enforcing"
 #
 # All new domains require a user notification prompt to decide on the action.
-# monitor = Notifying
+# monitor = "Notifying"
 #
 # What ports the application is permitted to bind to locally.
 # bind = []
@@ -483,7 +488,7 @@
 # [parent]
 #
 # A Profile Hook runs another Profile.
-# type = Profile
+# type = "Profile"
 #
 # Content is the profile name.
 # content = "chromium"

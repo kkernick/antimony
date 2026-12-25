@@ -1,5 +1,5 @@
 id = "libreoffice-startcenter"
-features = ["locale", "passwd", "qt6", "gtk4"]
+features = ["passwd", "qt6", "gtk4"]
 binaries = ["uname", "dirname", "sed", "grep", "basename", "ls"]
 
 [home]

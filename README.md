@@ -17,7 +17,7 @@
 
 ***
 
-Antimony is a [fast](./md/Speed.md), powerful (with [Profiles](./md/Profiles.md), [Features](./md/Features.md), [Packages](./md/Packages.md), [System Integration](./md/System.md), and [sandbox-restricted libraries](./md/SOF.md)), customizable (via [Configurations](./md/Configurations.md), [Defaults](./md/Hooks.md), and [Hooks](./md/Hooks.md)), and secure (via User Namespaces, [Landlock](./md/Landlock.md), [Lockdown](./md/Lockdown.md), and [SECCOMP](./md/SECCOMP.md)) sandboxing application. Its dynamic dependency resolution and extendable design makes it trivial to sandbox applications and seamlessly integrate in the shell and desktop environment.
+Antimony is a [fast](./md/Speed.md), powerful (with [Profiles](./md/Profiles.md), [Features](./md/Features.md), [System Integration](./md/System.md), and [sandbox-restricted libraries](./md/SOF.md)), customizable (via [Configurations](./md/Configurations.md), [Defaults](./md/Defaults.md), and [Hooks](./md/Hooks.md)), and secure (via User Namespaces, [Landlock](./md/Landlock.md), [Lockdown](./md/Lockdown.md), and [SECCOMP](./md/SECCOMP.md)) sandboxing application. Its dynamic dependency resolution and extendable design makes it trivial to sandbox applications and seamlessly integrate in the shell and desktop environment.
 
 > [!tip]
 > See the [Quickstart](./md/Quickstart.md) Guide for how to use Antimony!

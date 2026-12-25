@@ -1,5 +1,6 @@
 name = "dns"
 description = "Give applications access to DNS"
+notes = "The kernel automatically assigns an ephemeral (0) port for DNS"
 requires = ["network"]
 
 [ipc.network]
