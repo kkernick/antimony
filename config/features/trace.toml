@@ -4,12 +4,12 @@ conditional = "command -v /usr/bin/strace"
 binaries = ["strace"]
 sandbox_args = ["strace", "-ffyY", "-v", "-s", "256"]
 
+[seccomp]
+allowed = ["ptrace"]
+
 [hooks.parent]
 name = "tracer"
 type = "Program"
 content = "$AT_HOME/utilities/antimony-tracer"
 env = true
 capture_error = true
-
-[seccomp]
-allowed = ["ptrace"]

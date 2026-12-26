@@ -2,4 +2,4 @@ name = "io_uring"
 description = "Permit io_uring syscalls"
 
 [seccomp]
-allowed = ["io_uring_setup", "io_uring_enter", "io_uring_register"]
+allowed = ["io_uring_enter", "io_uring_register", "io_uring_setup"]

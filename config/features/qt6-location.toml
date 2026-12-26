@@ -3,4 +3,4 @@ description = "Qt Location: geoservices providers and position plugins"
 requires = ["qt6"]
 
 [libraries]
-directories = ["qt6/plugins/geoservices", "qt6/plugins/position"]
+directories = ["qt6/plugins/position", "qt6/plugins/geoservices"]

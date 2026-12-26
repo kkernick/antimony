@@ -1,5 +1,5 @@
 id = "org.kde.kweather"
-features = ["qt6-plugins", "kf6-qml", "https", "dns"]
+features = ["qt6-plugins", "dns", "https", "kf6-qml"]
 
 [home]
 policy = "Enabled"

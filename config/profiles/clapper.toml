@@ -1,5 +1,5 @@
 id = "com.github.rafostar.Clapper"
-features = ["mpris", "libadwaita", "libclapper"]
+features = ["libclapper", "libadwaita", "mpris"]
 
 [home]
 policy = "Enabled"

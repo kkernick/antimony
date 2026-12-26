@@ -1,5 +1,5 @@
 id = "org.kde.plasma-systemmonitor"
-features = ["cgroup", "ksysguard", "kf6-kio", "kf6-qml", "kf6-kwindowsystem", "network"]
+features = ["kf6-kwindowsystem", "cgroup", "ksysguard", "kf6-qml", "network", "kf6-kio"]
 
 [home]
 policy = "Enabled"

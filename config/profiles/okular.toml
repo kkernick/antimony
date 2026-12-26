@@ -1,5 +1,5 @@
 id = "org.kde.okular"
-features = ["kf6-kio", "kf6-purpose", "kf6-kwindowsystem", "kf6-parts", "qt6-printsupport", "qt6-texttospeech", "qt6-multimedia"]
+features = ["kf6-kwindowsystem", "qt6-texttospeech", "qt6-multimedia", "kf6-purpose", "kf6-parts", "qt6-printsupport", "kf6-kio"]
 
 [home]
 policy = "Enabled"

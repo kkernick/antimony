@@ -7,4 +7,4 @@ files = ["libEGL*", "libGL*", "libgallium*", "libMesa*"]
 directories = ["dri", "gbm"]
 
 [files.platform]
-ro = ["/sys/devices/pci0000:00", "/sys/dev/char", "/usr/share/libdrm", "/usr/share/drirc.d", "/usr/share/glvnd", "/etc/OpenCL/"]
+ro = ["/etc/OpenCL/", "/sys/dev/char", "/usr/share/libdrm", "/usr/share/drirc.d", "/usr/share/glvnd", "/sys/devices/pci0000:00"]

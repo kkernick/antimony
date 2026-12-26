@@ -6,4 +6,4 @@ access, but the reaper filter blocks mounting as defense in depth.
 """
 
 [seccomp]
-allowed = ["mount", "umount2", "fsopen", "fsconfig", "fsmount", "move_mount", "open_tree", "mount_setattr"]
+allowed = ["move_mount", "fsconfig", "fsopen", "umount2", "open_tree", "fsmount", "mount_setattr", "mount"]

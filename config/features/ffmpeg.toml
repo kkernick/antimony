@@ -2,4 +2,4 @@ name = "ffmpeg"
 description = "Provide FFmpeg libraries for media decoding"
 
 [libraries]
-files = ["libavfilter*", "libavformat*", "libavutil*", "libavcodec*", "libavdevice*"]
+files = ["libavdevice*", "libavfilter*", "libavcodec*", "libavformat*", "libavutil*"]

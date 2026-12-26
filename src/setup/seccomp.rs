@@ -35,7 +35,7 @@ pub fn install_filter(
 ) -> Result<()> {
     let policy = seccomp
         .as_ref()
-        .map_or_else(|| Policy::Disabled, |s| s.policy.unwrap_or_default());
+        .map_or(Policy::Disabled, |s| s.policy.unwrap_or_default());
 
     // Get our syscalls for this process.
     if let Some((filter, fd, audit)) = seccomp::new(

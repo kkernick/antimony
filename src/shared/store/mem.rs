@@ -166,15 +166,14 @@ impl super::BackingStore for Store {
     }
 
     fn dump(&self, name: &str, object: Object, content: &[u8]) -> Result<(), super::Error> {
-        MEM_STORE.get(&self.name).map_or_else(
-            || Err(super::Error::Mem("No such value")),
-            |db| {
+        MEM_STORE
+            .get(&self.name)
+            .map_or(Err(super::Error::Mem("No such value")), |db| {
                 db.entry(object)
                     .or_default()
                     .insert(name.to_owned(), Vec::from(content));
                 Ok(())
-            },
-        )
+            })
     }
 
     fn exists(&self, name: &str, object: Object) -> bool {
@@ -190,13 +189,12 @@ impl super::BackingStore for Store {
 
     #[inline]
     fn remove(&self, name: &str, object: Object) -> Result<(), super::Error> {
-        MEM_STORE.get(&self.name).map_or_else(
-            || Err(super::Error::Mem("No such value")),
-            |db| {
+        MEM_STORE
+            .get(&self.name)
+            .map_or(Err(super::Error::Mem("No such value")), |db| {
                 db.entry(object).or_default().remove(name);
                 Ok(())
-            },
-        )
+            })
     }
 
     #[inline]
@@ -205,12 +203,11 @@ impl super::BackingStore for Store {
     }
 
     fn purge(&self, object: Object) -> Result<(), super::Error> {
-        MEM_STORE.get(&self.name).map_or_else(
-            || Err(super::Error::Mem("No such value")),
-            |db| {
+        MEM_STORE
+            .get(&self.name)
+            .map_or(Err(super::Error::Mem("No such value")), |db| {
                 db.remove(&object);
                 Ok(())
-            },
-        )
+            })
     }
 }

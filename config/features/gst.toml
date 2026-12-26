@@ -1,6 +1,6 @@
 name = "gst"
 description = "GStreamer for video/audio playback"
-requires = ["python", "passwd", "gir", "ffmpeg"]
+requires = ["python", "passwd", "ffmpeg", "gir"]
 
 [libraries]
 files = ["libgst*"]

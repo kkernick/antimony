@@ -1,8 +1,8 @@
 name = "electron"
 description = "For Chromium/Electron applications"
-requires = ["gtk3", "user-ns"]
-devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
+requires = ["user-ns", "gtk3"]
 conflicts = ["hardened_malloc"]
+devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
 
 [home]
 lock = true

@@ -1,5 +1,5 @@
 id = "org.kde.haruna"
-features = ["pipewire", "kf6-kio", "kf6-qml", "sdl", "qt6-sql", "mpris", "kf6-kfilemetadata", "kf6-kwindowsystem"]
+features = ["kf6-qml", "kf6-kio", "pipewire", "kf6-kfilemetadata", "sdl", "qt6-sql", "mpris", "kf6-kwindowsystem"]
 
 [home]
 policy = "Enabled"

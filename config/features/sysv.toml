@@ -2,4 +2,4 @@ name = "sysv"
 description = "Permit SysV IPC (shared memory, semaphores, message queues)"
 
 [seccomp]
-allowed = ["shmget", "semget", "msgget"]
+allowed = ["msgget", "semget", "shmget"]

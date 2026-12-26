@@ -1,5 +1,5 @@
 id = "org.kde.krdc"
-features = ["dns", "kf6", "freerdp"]
+features = ["freerdp", "dns", "kf6"]
 
 [home]
 policy = "Enabled"

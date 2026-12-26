@@ -3,5 +3,5 @@ description = "Drop into a debug shell"
 conditional = "command -v /usr/bin/sh"
 requires = ["shell"]
 conflicts = ["daemon"]
-binaries = ["ls", "cat", "sh"]
+binaries = ["sh", "cat", "ls"]
 sandbox_args = ["#", "sh", "!"]
