@@ -150,7 +150,8 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
     if let Some(config) = &mut profile.configuration {
         let configurations: Vec<_> = config.drain().collect();
-        for (config, mut info) in configurations {
+        for (config, info) in configurations {
+            let mut info = info.to_profile();
             if info.id.is_some() {
                 info.merge(profile.clone())?;
                 remove(&mut info, cmd)?;
@@ -227,7 +228,7 @@ fn manage_configurations(
         let mut first = false;
         let configurations: Vec<_> = configuration.drain().collect();
 
-        for (config, mut info) in configurations {
+        for (config, info) in configurations {
             let action = cmd.config_mode.unwrap_or_else(|| {
                 // If the action isn't explicitly provided, and we have a unique ID that exists on the host,
                 // use that.
@@ -265,6 +266,7 @@ fn manage_configurations(
 
                 ConfigMode::File => {
                     if info.id.is_some() {
+                        let mut info = info.to_profile();
                         info.merge(profile.clone())?;
                         integrate(&mut info, cmd)?;
                     } else {

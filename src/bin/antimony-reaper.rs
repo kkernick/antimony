@@ -1,7 +1,7 @@
 //! Enforces policies; reaps children.
 #![allow(unused_crate_dependencies)]
 
-use antimony::shared::{Set, landlock::LandlockPolicy, seccomp as at_seccomp};
+use antimony::shared::{ landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
 use anyhow::{Result, bail};
 use clap::{Parser, ValueHint};
 use nix::{
@@ -55,7 +55,7 @@ fn main() -> Result<()> {
         handle.landlock_i(policy.construct_ruleset()?);
     }
     if let Some(filter) = cli.filter.take() {
-        let set: Set<String> = bitcode::decode(&fs::read(filter)?)?;
+        let set: SortVec<String> = bitcode::decode(&fs::read(filter)?)?;
         let mut filter = Filter::new(Action::Allow)?;
         for blocked in set {
             if let Err(e) = at_seccomp::from_string(&blocked, &mut filter, Action::Errno(EPERM)) {

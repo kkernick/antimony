@@ -1,7 +1,7 @@
 name = "rust-devel"
 description = "Provide Rust and its associated development tools."
-requires = ["hostname", "gcc"]
-binaries = ["rustup", "cargo-clippy", "nm", "cargo-fmt", "ld.lld", "strip", "cargo", "rustc", "clippy-driver", "rustdoc", "rustfmt"]
+requires = ["gcc", "hostname"]
+binaries = ["cargo", "cargo-clippy", "cargo-fmt", "clippy-driver", "ld.lld", "nm", "rustc", "rustdoc", "rustfmt", "rustup", "strip"]
 
 [environment]
 RUSTUP_HOME = "$RUSTUP_HOME"

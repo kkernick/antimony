@@ -2,7 +2,7 @@
 
 use crate::{
     fab::{get_cache, ldd, lib::ROOTS, write_cache},
-    shared::{Map, Set, store::Object},
+    shared::{Map, Set, sortvec::SortVec, store::Object},
     timer,
 };
 use anyhow::Result;
@@ -172,9 +172,9 @@ pub fn match_wildcard(wild: &str, name: &str) -> bool {
 }
 
 /// Get all executable files in a directory. This is very expensive.
-pub fn dir(dir: &str) -> Result<Set<String>> {
+pub fn dir(dir: &str) -> Result<SortVec<String>> {
     timer!("::find::dir", {
-        if let Ok(Some(libraries)) = get_cache::<Set<String>>(dir, Object::Directory) {
+        if let Ok(Some(libraries)) = get_cache::<SortVec<String>>(dir, Object::Directory) {
             return Ok(libraries.into_iter().collect());
         }
         let crawled = recursive_crawl(dir, None)?
@@ -195,14 +195,14 @@ pub fn dir(dir: &str) -> Result<Set<String>> {
 /// This avoids redundant crawls and cache lookups when resolving many
 /// patterns.s
 pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Result<Set<String>> {
-    let mut results: Map<String, Set<String>> = Map::default();
+    let mut results: Map<String, SortVec<String>> = Map::default();
     let object = if lib { Object::Library } else { Object::Binary };
 
     // Resolve each pattern's (dir, base) pair up front.
     // For the lib case, dir starts empty and is resolved per-root below.
     // If the item is cached, add that to the results and don't add it to
     // resolved so it isn't evaluated.
-    let resolved: Set<&str> = patterns
+    let resolved: SortVec<&str> = patterns
         .iter()
         .filter_map(|pattern| {
             if let Ok(Some(cached)) = get_cache(pattern, object) {
@@ -224,7 +224,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
 
         let mut directories = Map::default();
         for pattern in &resolved {
-            let mut local = Set::default();
+            let mut local = SortVec::default();
             for root in &roots {
                 let (path, base) = if let Some(i) = pattern.rfind('/')
                     && let Some(i) = i.checked_add(1)
@@ -245,7 +245,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                         directories.entry(path.to_string()).or_insert(crawled)
                     };
 
-                    let mut matched = Set::default();
+                    let mut matched = SortVec::default();
                     match filter {
                         WildcardFilter::Files => {
                             if let Some(files) = crawled.get(&DirType::File) {
@@ -262,7 +262,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                         }
                     }
 
-                    local.extend(matched);
+                    local.merge(matched);
                 }
             }
             results.insert(pattern.to_string(), write_cache(pattern, local, object)?);
@@ -282,16 +282,16 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
 /// better than plain exhaustive iteration.
 #[inline]
 #[allow(clippy::arithmetic_side_effects)]
-fn match_patterns(base: &str, listings: &[String], out: &mut Set<String>) {
+fn match_patterns(base: &str, listings: &[String], out: &mut SortVec<String>) {
     let (prefix, is_exact) = base.strip_suffix('*').map_or((base, true), |p| (p, false));
 
     if prefix.contains('*') {
-        let hits: Set<String> = listings
+        let hits: SortVec<String> = listings
             .par_iter()
             .filter(|name| match_wildcard(base, name))
             .cloned()
             .collect();
-        out.extend(hits);
+        out.merge(hits);
     } else {
         let start = listings.partition_point(|s| basename(s) < prefix);
         let candidates = &listings[start..];
@@ -305,7 +305,7 @@ fn match_patterns(base: &str, listings: &[String], out: &mut Set<String>) {
                 .iter()
                 .position(|s| !basename(s).starts_with(prefix))
                 .map_or(listings.len(), |pos| start + pos);
-            out.extend(listings[start..end].iter().cloned());
+            out.merge(listings[start..end].iter().cloned().collect());
         }
     }
 }

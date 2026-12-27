@@ -3,4 +3,4 @@ description = "Allow applications to connect over the LAN network"
 requires = ["network"]
 
 [ipc.network]
-allowed = ["192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8"]
+allowed = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]

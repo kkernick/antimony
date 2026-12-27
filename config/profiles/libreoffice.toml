@@ -1,6 +1,6 @@
 id = "libreoffice-startcenter"
 features = ["gtk4", "passwd", "qt6"]
-binaries = ["uname", "dirname", "sed", "grep", "basename", "ls"]
+binaries = ["basename", "dirname", "grep", "ls", "sed", "uname"]
 
 [home]
 policy = "Enabled"

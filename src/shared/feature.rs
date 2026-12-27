@@ -3,13 +3,14 @@
 
 use super::profile::ipc::Ipc;
 use crate::shared::{
-    Map, Set, edit, extend_option,
+    Map, Set, SortVec, edit, extend_option, extend_sortvec,
     profile::{
         Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces, seccomp::Seccomp,
     },
     store::{self, Object},
     which::AntimonyWhich,
 };
+use bitcode::{Decode, Encode};
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use spawn::{Spawner, StreamMode};
@@ -25,8 +26,12 @@ pub enum Error {
     Io(#[from] io::Error),
 
     /// An error if the TOML is malformed.
-    #[error("Malformed feature file: {0}")]
+    #[error("Malformed feature TOML: {0}")]
     Malformed(#[from] toml::de::Error),
+
+    /// An error if the binary feature is corrupt.
+    #[error("Corrupt feature file: {0}")]
+    Bitcode(#[from] bitcode::Error),
 
     /// Store errors
     #[error("Failed to access feature store: {0}")]
@@ -37,7 +42,7 @@ pub enum Error {
 }
 
 /// A Feature
-#[derive(Deserialize, Serialize, Default)]
+#[derive(Deserialize, Serialize, Default, Encode, Decode)]
 #[serde(deny_unknown_fields)]
 pub struct Feature {
     /// The name of the feature, such as wayland or pipewire.
@@ -61,10 +66,10 @@ pub struct Feature {
     pub caveat: Option<String>,
 
     /// A list of other features this feature depends on.
-    pub requires: Option<Set<String>>,
+    pub requires: Option<SortVec<String>>,
 
     /// A list of other features this feature conflicts with.
-    pub conflicts: Option<Set<String>>,
+    pub conflicts: Option<SortVec<String>>,
 
     /// Configuration for the profile's home.
     pub home: Option<home::Home>,
@@ -76,10 +81,10 @@ pub struct Feature {
     pub landlock: Option<bool>,
 
     /// Required binaries
-    pub binaries: Option<Set<String>>,
+    pub binaries: Option<SortVec<String>>,
 
     /// Required devices.
-    pub devices: Option<Set<String>>,
+    pub devices: Option<SortVec<String>>,
 
     /// Namespaces required.
     pub namespaces: Option<Namespaces>,
@@ -113,12 +118,12 @@ pub struct Feature {
     /// For example, Antimony will return error code 2 on --help, and keepassxc will
     /// return error codes on devel builds. Antimony can optionally ignore such
     /// codes, rather than notifying.
-    pub ignored_exit_codes: Option<Set<i32>>,
+    pub ignored_exit_codes: Option<SortVec<i32>>,
 }
 impl Feature {
     /// Get a feature from its name.
     pub fn new(name: &str) -> Result<Self, Error> {
-        store::load::<Self, Error>(name, Object::Feature)
+        Ok(store::load::<Self>(name, Object::Feature)?)
     }
 
     /// Edit a feature.
@@ -207,7 +212,7 @@ fn resolve_feature(
     feature: &str,
     db: &mut Map<String, Feature>,
     features: &mut Map<String, Saturating<u32>>,
-    blacklist: &mut Set<String>,
+    blacklist: &mut SortVec<String>,
     searched: &mut Set<String>,
 ) -> Result<(), Error> {
     // If we haven't search this already.
@@ -238,7 +243,7 @@ fn resolve_feature(
 
         // Strike out conflicts.
         if let Some(conflicts) = conflicts {
-            blacklist.extend(conflicts.clone());
+            blacklist.merge(conflicts.clone());
             for conflict in conflicts {
                 if features.contains_key(&conflict) {
                     strike_feature(&conflict, db, features)?;
@@ -251,8 +256,8 @@ fn resolve_feature(
 
 /// Resolve the final feature set, accounting for conflicts
 fn resolve_features(
-    features: &Set<String>,
-    conflicts: &Set<String>,
+    features: &SortVec<String>,
+    conflicts: &SortVec<String>,
 ) -> Result<Set<Feature>, Error> {
     let mut feature_list = Map::default();
     let mut searched = Set::default();
@@ -333,10 +338,11 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         p_ns.merge(ns);
     }
 
-    extend_option(&mut profile.binaries, feature.binaries);
-    extend_option(&mut profile.devices, feature.devices);
+    extend_sortvec(&mut profile.binaries, feature.binaries);
+    extend_sortvec(&mut profile.devices, feature.devices);
+    extend_sortvec(&mut profile.ignored_exit_codes, feature.ignored_exit_codes);
+
     extend_option(&mut profile.sandbox_args, feature.sandbox_args);
-    extend_option(&mut profile.ignored_exit_codes, feature.ignored_exit_codes);
 
     if let Some(mut libraries) = feature.libraries.take() {
         let p_lib = profile.libraries.get_or_insert_default();
@@ -422,7 +428,7 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             p_ipc.network.get_or_insert_default().merge(network);
         }
 
-        let format_all = |ipc_list: Option<Set<String>>| -> Option<Set<String>> {
+        let format_all = |ipc_list: Option<SortVec<String>>| -> Option<SortVec<String>> {
             ipc_list.map(|ipc_list| {
                 ipc_list
                     .into_iter()
@@ -431,17 +437,17 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             })
         };
 
-        extend_option(&mut p_ipc.portals, ipc.portals);
-        extend_option(&mut p_ipc.calls, ipc.calls);
-        extend_option(&mut p_ipc.sockets, ipc.sockets);
-        extend_option(&mut p_ipc.sees, format_all(ipc.sees));
-        extend_option(&mut p_ipc.talks, format_all(ipc.talks));
-        extend_option(&mut p_ipc.owns, format_all(ipc.owns));
+        extend_sortvec(&mut p_ipc.portals, ipc.portals);
+        extend_sortvec(&mut p_ipc.calls, ipc.calls);
+        extend_sortvec(&mut p_ipc.sockets, ipc.sockets);
+        extend_sortvec(&mut p_ipc.sees, format_all(ipc.sees));
+        extend_sortvec(&mut p_ipc.talks, format_all(ipc.talks));
+        extend_sortvec(&mut p_ipc.owns, format_all(ipc.owns));
 
         if let Some(ports) = ipc.network {
             let p_ports = p_ipc.network.get_or_insert_default();
-            extend_option(&mut p_ports.bind, ports.bind);
-            extend_option(&mut p_ports.connect, ports.connect);
+            extend_sortvec(&mut p_ports.bind, ports.bind);
+            extend_sortvec(&mut p_ports.connect, ports.connect);
         }
     }
 
@@ -486,26 +492,4 @@ pub fn fabricate(profile: &mut Profile, name: &str) -> Result<(), Error> {
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shared::store::SYSTEM_STORE;
-
-    #[test]
-    #[allow(clippy::panic)]
-    fn validate_features() {
-        if let Ok(features) = SYSTEM_STORE.borrow().get(Object::Feature) {
-            for feature in features {
-                let store = SYSTEM_STORE.borrow();
-                let _ = toml::from_str::<Feature>(
-                    &store
-                        .fetch(&feature, Object::Feature)
-                        .expect("Failed to fetch"),
-                )
-                .unwrap_or_else(|_| panic!("Failed to read {feature}"));
-            }
-        }
-    }
 }

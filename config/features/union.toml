@@ -1,6 +1,6 @@
 name = "union"
 description = "KDE Union Theme"
-requires = ["qt6-qml", "kf6"]
+requires = ["kf6", "qt6-qml"]
 
 [libraries]
 files = ["libUnion*"]

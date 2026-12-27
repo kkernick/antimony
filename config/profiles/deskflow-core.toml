@@ -6,7 +6,7 @@ name = "deskflow"
 policy = "Enabled"
 
 [ipc]
-portals = ["InputCapture", "RemoteDesktop"]
+portals = ["RemoteDesktop", "InputCapture"]
 
 [configuration.server]
 arguments = ["server"]

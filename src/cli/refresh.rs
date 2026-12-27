@@ -7,7 +7,7 @@ use crate::{
     shared::{
         Set,
         env::{CACHE_DIR, HOME_PATH, RUNTIME_DIR},
-        profile::{self, Profile},
+        profile::Profile,
         remove_directory,
         store::{self, Object, mem},
     },
@@ -54,7 +54,7 @@ impl Args {
             eprintln!("{}", style(format!("Failed to refresh {name}: {e}")).red());
         }
         if config.is_none()
-            && let Ok(profile) = store::load::<Profile, profile::Error>(name, Object::Profile)
+            && let Ok(profile) = store::load::<Profile>(name, Object::Profile)
             && let Some(configuration) = profile.configuration
         {
             for (conf, _) in configuration {

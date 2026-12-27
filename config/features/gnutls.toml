@@ -1,13 +1,13 @@
 name = "gnutls"
 description = "TLS for secure network communications."
-requires = ["locale", "gir"]
+requires = ["gir", "locale"]
 
 [libraries]
 files = ["libgnutls*"]
 directories = ["pkcs11"]
 
 [files.platform]
-ro = ["/etc/pkcs11", "/etc/gnutls"]
+ro = ["/etc/gnutls", "/etc/pkcs11"]
 
 [files.resources]
 ro = ["/usr/share/p11-kit/"]

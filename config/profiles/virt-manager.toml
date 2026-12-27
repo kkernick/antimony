@@ -1,4 +1,4 @@
-features = ["gtksourceview", "python", "localhost", "gtk3"]
+features = ["gtk3", "gtksourceview", "localhost", "python"]
 
 [home]
 policy = "Enabled"
@@ -9,7 +9,7 @@ owns = ["org.virt-manager.virt-manager"]
 sockets = ["/var/run/libvirt"]
 
 [files.platform]
-ro = ["/usr/share/hwdata", "/sys", "/var/run/libvirt", "/usr/share/misc", "/usr/share/osinfo"]
+ro = ["/sys", "/usr/share/hwdata", "/usr/share/misc", "/usr/share/osinfo", "/var/run/libvirt"]
 
 [files.permissions]
 "/var/cache" = "rw"

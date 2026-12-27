@@ -10,6 +10,7 @@ pub mod landlock;
 pub mod network;
 pub mod profile;
 pub mod seccomp;
+pub mod sortvec;
 pub mod store;
 pub mod stream;
 pub mod which;
@@ -17,6 +18,7 @@ pub mod which;
 use crate::shared::{
     config::CONFIG_FILE,
     env::{AT_HOME, SESSION_BUS},
+    sortvec::SortVec,
 };
 use console::Term;
 use dashmap::{DashMap, DashSet};
@@ -129,7 +131,18 @@ pub fn extend_option<A, T: Extend<A> + IntoIterator<Item = A>>(
     }
 }
 
-/// Extend two
+/// Extend an optional collection, merging the right-hand side into the left.
+pub fn extend_sortvec<T: Ord>(lhs: &mut Option<SortVec<T>>, rhs: Option<SortVec<T>>) {
+    match lhs {
+        Some(env) => {
+            if let Some(val) = rhs {
+                env.merge(val);
+            }
+        }
+        None => *lhs = rhs,
+    }
+}
+
 pub fn extend_cmdline<A, X>(lhs: &mut Option<X>, rhs: Option<Vec<A>>)
 where
     X: Extend<A> + IntoIterator<Item = A> + FromIterator<A>,
@@ -138,6 +151,22 @@ where
         Some(env) => {
             if let Some(val) = rhs {
                 env.extend(val);
+            }
+        }
+        None if let Some(r) = rhs
+            && !r.is_empty() =>
+        {
+            *lhs = Some(r.into_iter().collect());
+        }
+        _ => {}
+    }
+}
+
+pub fn sortvec_cmdline<T: Ord>(lhs: &mut Option<SortVec<T>>, rhs: Option<Vec<T>>) {
+    match lhs {
+        Some(env) => {
+            if let Some(val) = rhs {
+                env.merge(val.into());
             }
         }
         None if let Some(r) = rhs

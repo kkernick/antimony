@@ -2,11 +2,11 @@
 #![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
-    feature::{self, Feature},
+    feature::Feature,
     privileged,
     profile::Profile,
-    store::{self, Object},
     seccomp::SeccompPolicy,
+    store::{self, Object},
 };
 use anyhow::{anyhow, bail};
 use clap::ValueHint;
@@ -34,12 +34,10 @@ impl Args {
             let object = self.object.unwrap_or(Object::Profile);
             let content = match object {
                 Object::Profile => {
-                    toml::to_string(&store::load::<Profile, feature::Error>(&name, object)?)?
-                        .into_bytes()
+                    toml::to_string(&store::load::<Profile>(&name, object)?)?.into_bytes()
                 }
                 Object::Feature => {
-                    toml::to_string(&store::load::<Feature, feature::Error>(&name, object)?)?
-                        .into_bytes()
+                    toml::to_string(&store::load::<Feature>(&name, object)?)?.into_bytes()
                 }
                 Object::Seccomp => bitcode::encode(&bitcode::decode::<SeccompPolicy>(
                     fs::read(src)?.as_slice(),

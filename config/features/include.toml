@@ -2,4 +2,4 @@ name = "include"
 description = "Source headers"
 
 [files.platform]
-ro = ["/usr/share/include", "/usr/include"]
+ro = ["/usr/include", "/usr/share/include"]

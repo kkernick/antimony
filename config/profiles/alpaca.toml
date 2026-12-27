@@ -1,5 +1,5 @@
 id = "com.jeffser.Alpaca"
-features = ["libadwaita", "gst", "network", "gtksourceview", "pipewire", "webkit", "vte", "libspelling"]
+features = ["gst", "gtksourceview", "libadwaita", "libspelling", "network", "pipewire", "vte", "webkit"]
 conflicts = ["hardened_malloc"]
 
 [home]

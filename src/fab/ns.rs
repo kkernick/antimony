@@ -1,16 +1,19 @@
 //! Construct namespaces.
 
-use crate::shared::profile::ns::{NAMESPACES, Namespace};
+use crate::shared::{
+    profile::ns::{NAMESPACES, Namespace},
+    sortvec::SortVec,
+};
 use landlock::ruleset::Permission;
 use spawn::SpawnError;
 use std::ops::BitOrAssign;
 
 pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
     let namespaces = info.profile.namespaces.take().unwrap_or_default();
-    let mut shared = namespaces.shared.unwrap_or_default();
+    let mut shared = namespaces.shared.unwrap_or_else(SortVec::new);
 
     if shared.contains(&Namespace::All) {
-        shared.extend(NAMESPACES);
+        shared = SortVec::from(NAMESPACES.into());
     }
     for ns in NAMESPACES {
         if !shared.contains(&ns) {
@@ -18,7 +21,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
         }
     }
 
-    let permitted = namespaces.permitted.unwrap_or_default();
+    let permitted = namespaces.permitted.unwrap_or_else(SortVec::new);
     if !permitted.contains(&Namespace::User) {
         info.handle
             .args_i(["--disable-userns", "--assert-userns-disabled"]);

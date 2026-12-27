@@ -13,4 +13,4 @@ files = ["libwayland*"]
 wayland = true
 
 [files.platform]
-ro = ["/usr/share/xkeyboard-config-2", "/usr/share/X11/xkb"]
+ro = ["/usr/share/X11/xkb", "/usr/share/xkeyboard-config-2"]

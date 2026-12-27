@@ -17,7 +17,7 @@ use crate::shared::{
 use clap::ValueEnum;
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
-use std::{error, fmt, fs, io, path::PathBuf, string, sync::LazyLock};
+use std::{fmt, fs, io, path::PathBuf, string, sync::LazyLock};
 use thiserror::Error;
 
 pub static CACHE: Mutex<Option<bool>> = Mutex::new(None);
@@ -96,6 +96,9 @@ pub enum Error {
 
     #[error("Pulling raw bytes from this backend cannot be returned as a string: {0}")]
     UTF(#[from] string::FromUtf8Error),
+
+    #[error("Malformed TOML: {0}")]
+    Deserialize(#[from] toml::de::Error),
 }
 
 /// Each Object, for iteration.
@@ -186,13 +189,7 @@ pub trait BackingStore {
 }
 
 /// Load an object from the database.
-pub fn load<
-    T: DeserializeOwned + Default,
-    E: error::Error + From<toml::de::Error> + From<Error> + From<io::Error>,
->(
-    name: &str,
-    object: Object,
-) -> Result<T, E> {
+pub fn load<T: DeserializeOwned + Default>(name: &str, object: Object) -> Result<T, Error> {
     // Try and load a file absolutely if the file is given.
     if std::path::Path::new(name)
         .extension()

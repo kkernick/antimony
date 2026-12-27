@@ -8,12 +8,13 @@
 //! even more aggressively parallelized.
 #![allow(clippy::missing_errors_doc)]
 
+use crate::shared::sortvec::SortVec;
 use crate::shared::store::{CACHE_STORE, Object};
 use crate::shared::{StaticHash, create_parent, create_path, utility};
 use crate::{
     fab::{find_folders, get_libraries, in_lib, localize_home},
     shared::{
-        Set, ThreadSet,
+        ThreadSet,
         config::CONFIG_FILE,
         env::{AT_HOME, CACHE_DIR, HOME},
         find::{self, WildcardFilter},
@@ -49,7 +50,7 @@ pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
         |_| ThreadSet::default(),
         |mut roots| {
             if let Some(cached) = &CONFIG_FILE.library_roots {
-                roots.extend(cached.clone());
+                roots.merge(cached.clone());
             }
 
             roots
@@ -69,7 +70,7 @@ pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
 
 /// Parse the host ld.so.cache to extract roots
 #[allow(clippy::arithmetic_side_effects)]
-fn parse_cache(filepath: &str) -> Result<Set<String>> {
+fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
     let roots = if let Ok(bytes) = CACHE_STORE.borrow().bytes("ld.so", Object::Library) {
         bitcode::decode(bytes.as_slice())?
     } else {
@@ -93,7 +94,7 @@ fn parse_cache(filepath: &str) -> Result<Set<String>> {
         let offset = h + size;
         let entry_size = 24;
 
-        let mut roots: Set<String> = (0..libs)
+        let mut roots: SortVec<String> = (0..libs)
             .into_par_iter()
             .map(|i| offset + (i as usize * entry_size))
             .filter(|c| c + entry_size <= data.len())
@@ -191,7 +192,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
 ///
 /// For `SetUID` systems, we delegate writing to the privileged writer. Otherwise,
 /// we use a simple loop.
-pub fn write_sof(sof: &Path, cache: &Path, libraries: &Set<String>) -> Result<()> {
+pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
     if *user::SETUID {
         let code = Spawner::abs(utility("writer"))
             .new_privileges(true)
@@ -251,10 +252,13 @@ pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
 
 /// Resolve any wildcards in the given set.
 #[inline]
-fn resolve_wildcards(set: Set<String>, filter: WildcardFilter) -> OwningIter<String, StaticHash> {
+fn resolve_wildcards(
+    set: SortVec<String>,
+    filter: WildcardFilter,
+) -> OwningIter<String, StaticHash> {
     let mut resolved = ThreadSet::<String>::default();
 
-    let (wildcards, flat): (Set<_>, Set<_>) = timer!(
+    let (wildcards, flat): (SortVec<_>, SortVec<_>) = timer!(
         "::wildcard::partition",
         set.into_par_iter().partition(|e| e.contains('*'))
     );
@@ -280,8 +284,7 @@ fn resolve_wildcards(set: Set<String>, filter: WildcardFilter) -> OwningIter<Str
     });
 
     timer!("::wildcard::resolve", {
-        let patterns: Vec<String> = wildcards.into_iter().collect();
-        if let Ok(results) = find::wildcards(&patterns, true, filter) {
+        if let Ok(results) = find::wildcards(wildcards.as_slice(), true, filter) {
             resolved.extend(results);
         }
     });
@@ -427,7 +430,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
         if !FILES.is_empty() {
             timer!("::write_files", {
-                let libraries: Set<_> = FILES
+                let libraries: SortVec<_> = FILES
                     .par_iter()
                     .filter(|library| {
                         if in_lib(library) {

@@ -6,7 +6,7 @@ ignored_exit_codes = [139]
 policy = "Enabled"
 
 [ipc]
-portals = ["GlobalShortcuts", "FileChooser"]
+portals = ["FileChooser", "GlobalShortcuts"]
 
 [libraries]
 files = ["libpcsclite*"]

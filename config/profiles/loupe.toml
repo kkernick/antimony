@@ -5,4 +5,4 @@ features = ["libadwaita"]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Documents"]
+portals = ["Documents", "FileChooser"]

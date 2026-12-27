@@ -2,7 +2,7 @@ name = "vulkan"
 description = "Vulkan libraries and configuration."
 
 [libraries]
-files = ["libvulkan*", "libVkLayer*"]
+files = ["libVkLayer*", "libvulkan*"]
 
 [files.platform]
 ro = ["/etc/vulkan"]

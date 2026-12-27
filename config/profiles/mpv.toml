@@ -1,4 +1,4 @@
-features = ["sdl", "network"]
+features = ["network", "sdl"]
 
 [libraries]
 files = ["libmpv*"]

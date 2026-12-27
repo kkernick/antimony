@@ -1,4 +1,4 @@
-features = ["dri", "vulkan", "network"]
+features = ["dri", "network", "vulkan"]
 
 [home]
 policy = "Enabled"

@@ -70,7 +70,7 @@ pub fn run(
     // paranoia is below.
     if harden && as_effective!({ create_path(sof.as_path()) })? {
         let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
-        libraries.extend(get_libraries(&reaper)?);
+        libraries.merge(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;
     }
 

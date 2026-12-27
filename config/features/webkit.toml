@@ -1,6 +1,6 @@
 name = "webkit"
 description = "WebKit for rendering web-content"
-requires = ["gir", "gio"]
+requires = ["gio", "gir"]
 
 [libraries]
 files = ["libjavascriptcoregtk*", "libwebkitgtk*"]

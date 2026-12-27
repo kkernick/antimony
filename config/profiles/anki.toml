@@ -1,4 +1,4 @@
-features = ["electron", "python", "passwd", "qt6", "https", "dns"]
+features = ["dns", "electron", "https", "passwd", "python", "qt6"]
 
 [home]
 policy = "Enabled"

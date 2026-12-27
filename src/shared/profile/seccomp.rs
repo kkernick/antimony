@@ -1,13 +1,14 @@
+use bitcode::{Decode, Encode};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     cli,
-    shared::{Set, extend_option},
+    shared::{extend_sortvec, sortvec::SortVec},
 };
 
 /// SECCOMP definition
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Seccomp {
     /// Disable SECCOMP
@@ -17,10 +18,10 @@ pub struct Seccomp {
     pub policy: Option<Policy>,
 
     /// SECCOMP rules to allow
-    pub allowed: Option<Set<String>>,
+    pub allowed: Option<SortVec<String>>,
 
     /// SECCOMP rules to deny via EPERM.
-    pub denied: Option<Set<String>>,
+    pub denied: Option<SortVec<String>>,
 }
 impl Seccomp {
     pub fn merge(&mut self, seccomp: Self) {
@@ -30,8 +31,8 @@ impl Seccomp {
         if self.no_internal.is_none() {
             self.no_internal = seccomp.no_internal;
         }
-        extend_option(&mut self.allowed, seccomp.allowed);
-        extend_option(&mut self.denied, seccomp.denied);
+        extend_sortvec(&mut self.allowed, seccomp.allowed);
+        extend_sortvec(&mut self.denied, seccomp.denied);
     }
 
     pub fn from_args(args: &mut cli::run::Args) -> Option<Self> {
@@ -53,7 +54,20 @@ impl Seccomp {
 }
 
 /// The SECCOMP Policy for the Profile
-#[derive(Hash, Deserialize, Serialize, PartialEq, Eq, Copy, Clone, ValueEnum, Default, Debug)]
+#[derive(
+    Hash,
+    Deserialize,
+    Serialize,
+    PartialEq,
+    Eq,
+    Copy,
+    Clone,
+    ValueEnum,
+    Default,
+    Debug,
+    Decode,
+    Encode,
+)]
 #[serde(deny_unknown_fields)]
 pub enum Policy {
     /// Disable the first-layer SECCOMP filter

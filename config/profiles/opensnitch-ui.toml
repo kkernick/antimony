@@ -1,5 +1,5 @@
 id = "opensnitch_ui"
-features = ["python", "qt6-sql", "kf6", "tray"]
+features = ["kf6", "python", "qt6-sql", "tray"]
 
 [home]
 policy = "Enabled"

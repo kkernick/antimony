@@ -7,10 +7,11 @@ use std::{
 };
 
 use crate::shared::{
-    Set,
     env::{DATA_HOME, SESSION_BUS},
     profile::seccomp::{Policy, Seccomp},
-    seccomp, utility,
+    seccomp,
+    sortvec::SortVec,
+    utility,
 };
 use anyhow::Result;
 use caps::Capability;
@@ -26,11 +27,15 @@ pub fn install_filter(
     instance: &Temp,
     sys_dir: &Path,
     seccomp: &mut Option<Seccomp>,
-    binaries: &Option<Set<String>>,
+    binaries: &Option<SortVec<String>>,
     main: &Spawner,
     monitor_parent: &Spawner,
     lockdown: bool,
-    network: (Option<Policy>, Option<Vec<String>>, Option<Vec<String>>),
+    network: (
+        Option<Policy>,
+        Option<SortVec<String>>,
+        Option<SortVec<String>>,
+    ),
     monitor: &mut Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 ) -> Result<()> {
     let policy = seccomp
@@ -90,13 +95,13 @@ pub fn install_filter(
 
                 let policy = seccomp::SeccompPolicy::load(name);
                 let mut allowed = policy.allow_urls;
-                allowed.extend(network.1.unwrap_or_default());
+                allowed.merge(network.1.unwrap_or_default());
                 for host in allowed {
                     handle.args_i(["--allow-url", &host]);
                 }
 
                 let mut denied = policy.deny_urls;
-                denied.extend(network.2.unwrap_or_default());
+                denied.merge(network.2.unwrap_or_default());
                 for host in denied {
                     handle.args_i(["--deny-url", &host]);
                 }

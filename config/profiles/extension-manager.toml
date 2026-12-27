@@ -1,5 +1,5 @@
 id = "com.mattjakeman.ExtensionManager"
-features = ["libadwaita", "dns", "gio", "https"]
+features = ["dns", "gio", "https", "libadwaita"]
 
 [ipc]
 portals = ["Documents"]

@@ -1,6 +1,6 @@
 name = "qt6-network"
 description = "Provide necessary files for QT6 Networking"
-requires = ["qt6", "network"]
+requires = ["network", "qt6"]
 
 [libraries]
-directories = ["qt6/plugins/networkinformation", "qt6/plugins/tls", "qt6/plugins/crypto"]
+directories = ["qt6/plugins/crypto", "qt6/plugins/networkinformation", "qt6/plugins/tls"]

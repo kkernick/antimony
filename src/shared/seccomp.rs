@@ -5,6 +5,7 @@ use crate::shared::{
     Map, Set, ThreadMap, create_parent,
     env::CACHE_DIR,
     profile::seccomp::{Policy, Seccomp},
+    sortvec::SortVec,
     store::{Object, USER_STORE},
 };
 use anyhow::Result;
@@ -50,13 +51,13 @@ use user::as_effective;
 #[derive(bitcode::Encode, bitcode::Decode, Default, Debug)]
 pub struct SeccompPolicy {
     /// The syscalls each binary uses, by path.
-    pub binaries: Map<String, Set<i32>>,
+    pub binaries: Map<String, SortVec<i32>>,
 
     /// The URLs/hosts allowed for this profile.
-    pub allow_urls: Set<String>,
+    pub allow_urls: SortVec<String>,
 
     /// The URLs/hosts denied for this profile.
-    pub deny_urls: Set<String>,
+    pub deny_urls: SortVec<String>,
 }
 
 impl SeccompPolicy {
@@ -150,7 +151,7 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
         match poll(&mut pollfd, PollTimeout::from(100u16)) {
             Ok(0) => {
                 if dirty {
-                    flush_policies(&mut policies);
+                    policies = flush_policies(policies);
                     dirty = false;
                 }
                 continue;
@@ -229,19 +230,19 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
         buf.drain(..offset);
     }
 
-    flush_policies(&mut policies);
-
+    _ = flush_policies(policies);
     term
 }
 
 /// Persist every accumulated policy to the store, warning on any that fail.
-fn flush_policies(policies: &mut Map<String, SeccompPolicy>) {
-    for (name, policy) in policies.iter_mut() {
-        match merge(policy, name) {
-            Ok(merged) => *policy = merged,
-            Err(e) => warn!("Failed to flush SECCOMP policy for {name}: {e}"),
-        }
-    }
+fn flush_policies(policies: Map<String, SeccompPolicy>) -> Map<String, SeccompPolicy> {
+    policies
+        .into_iter()
+        .map(|(name, policy)| {
+            let policy = merge(policy, &name);
+            (name, policy)
+        })
+        .collect()
 }
 
 pub fn send_packet(
@@ -435,7 +436,7 @@ const REAPER_CALLS: [&str; 49] = [
 
 /// Get all syscalls for the profile.
 #[must_use]
-pub fn get_calls(name: &str, p_binaries: &Set<String>, network: Option<Policy>) -> PolicyPair {
+pub fn get_calls(name: &str, p_binaries: &SortVec<String>, network: Option<Policy>) -> PolicyPair {
     let mut syscalls = Set::default();
     let mut bwrap = Set::default();
 
@@ -483,7 +484,7 @@ pub fn new(
     instance: &Temp,
     sys_dir: &Path,
     seccomp: &mut Option<Seccomp>,
-    binaries: &Option<Set<String>>,
+    binaries: &Option<SortVec<String>>,
     lockdown: bool,
     network: Option<Policy>,
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
@@ -614,21 +615,18 @@ pub fn new(
 ///
 /// ## Errors
 /// If the imported policy could not be decoded, or the merge failed.
-pub fn merge(policy: &SeccompPolicy, name: &str) -> Result<SeccompPolicy> {
+#[must_use]
+pub fn merge(policy: SeccompPolicy, name: &str) -> SeccompPolicy {
     let mut existing = SeccompPolicy::load(name);
-    for (path, calls) in &policy.binaries {
-        existing
-            .binaries
-            .entry(path.clone())
-            .or_default()
-            .extend(calls.iter().copied());
+    existing.allow_urls.merge(policy.allow_urls);
+    existing.deny_urls.merge(policy.deny_urls);
+    for (path, calls) in policy.binaries {
+        existing.binaries.entry(path).or_default().merge(calls);
+    }
+    if let Err(e) = existing.flush(name) {
+        warn!("Failed to flush policy {name}: {e}");
     }
     existing
-        .allow_urls
-        .extend(policy.allow_urls.iter().cloned());
-    existing.deny_urls.extend(policy.deny_urls.iter().cloned());
-    existing.flush(name)?;
-    Ok(existing)
 }
 
 pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<()> {

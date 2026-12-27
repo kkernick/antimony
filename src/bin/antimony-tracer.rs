@@ -12,6 +12,7 @@ use antimony::{
         feature::Feature,
         find::{self, WildcardFilter},
         profile::{Profile, files::FileMode},
+        sortvec::SortVec,
         store::{Object, SYSTEM_STORE, USER_STORE},
     },
 };
@@ -85,7 +86,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     // Get the files.
-    let not_found: Set<String> = err
+    let not_found: SortVec<String> = err
         .par_iter()
         .enumerate()
         .filter(|(_, e)| e.contains("ENOENT"))

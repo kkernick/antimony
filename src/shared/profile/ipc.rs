@@ -1,29 +1,30 @@
 use crate::{
     cli,
-    shared::{Set, extend_option, profile::seccomp::Policy},
+    shared::{SortVec, extend_sortvec, profile::seccomp::Policy},
 };
+use bitcode::{Decode, Encode};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Networking IPC
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Network {
     /// Monitor network traffic and notify via SECCOMP
     pub monitor: Option<Policy>,
 
     /// Permitted Domains
-    pub allowed: Option<Vec<String>>,
+    pub allowed: Option<SortVec<String>>,
 
     /// Disallowed Domains, blocked with EPERM.
-    pub denied: Option<Vec<String>>,
+    pub denied: Option<SortVec<String>>,
 
     /// Ports the sandbox should be allowed bind to.
-    pub bind: Option<Set<u16>>,
+    pub bind: Option<SortVec<u16>>,
 
     /// Ports the sandbox should be allowed to connect to.
-    pub connect: Option<Set<u16>>,
+    pub connect: Option<SortVec<u16>>,
 }
 impl Network {
     pub fn merge(&mut self, network: Self) {
@@ -33,23 +34,15 @@ impl Network {
             self.monitor = Some(monitor);
         }
 
-        if network.bind.is_some() {
-            extend_option(&mut self.bind, network.bind);
-        }
-        if network.connect.is_some() {
-            extend_option(&mut self.connect, network.connect);
-        }
-        if network.allowed.is_some() {
-            extend_option(&mut self.allowed, network.allowed);
-        }
-        if network.denied.is_some() {
-            extend_option(&mut self.denied, network.denied);
-        }
+        extend_sortvec(&mut self.bind, network.bind);
+        extend_sortvec(&mut self.connect, network.connect);
+        extend_sortvec(&mut self.allowed, network.allowed);
+        extend_sortvec(&mut self.denied, network.denied);
     }
 }
 
 /// IPC mediated via xdg-dbus-proxy.
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Ipc {
     /// Disable all IPC, regardless of what has been set.
@@ -74,22 +67,22 @@ pub struct Ipc {
     pub harden: Option<bool>,
 
     /// Freedesktop portals.
-    pub portals: Option<Set<Portal>>,
+    pub portals: Option<SortVec<Portal>>,
 
     /// Busses that the sandbox can see, but not interact with.
-    pub sees: Option<Set<String>>,
+    pub sees: Option<SortVec<String>>,
 
     /// Busses the sandbox can talk over.
-    pub talks: Option<Set<String>>,
+    pub talks: Option<SortVec<String>>,
 
     /// Busses the sandbox owns.
-    pub owns: Option<Set<String>>,
+    pub owns: Option<SortVec<String>>,
 
     /// Call semantics.
-    pub calls: Option<Set<String>>,
+    pub calls: Option<SortVec<String>>,
 
     /// Sockets paths the sandbox should be allowed to connect to (Besides user/system/proxy)
-    pub sockets: Option<Set<String>>,
+    pub sockets: Option<SortVec<String>>,
 
     /// Landlock mediated ports.
     pub network: Option<Network>,
@@ -122,12 +115,12 @@ impl Ipc {
             self.wayland = ipc.wayland;
         }
 
-        extend_option(&mut self.portals, ipc.portals);
-        extend_option(&mut self.sees, ipc.sees);
-        extend_option(&mut self.talks, ipc.talks);
-        extend_option(&mut self.owns, ipc.owns);
-        extend_option(&mut self.calls, ipc.calls);
-        extend_option(&mut self.sockets, ipc.sockets);
+        extend_sortvec(&mut self.portals, ipc.portals);
+        extend_sortvec(&mut self.sees, ipc.sees);
+        extend_sortvec(&mut self.talks, ipc.talks);
+        extend_sortvec(&mut self.owns, ipc.owns);
+        extend_sortvec(&mut self.calls, ipc.calls);
+        extend_sortvec(&mut self.sockets, ipc.sockets);
 
         if let Some(network) = ipc.network.take() {
             self.network.get_or_insert_default().merge(network);
@@ -215,7 +208,20 @@ impl Ipc {
 /// implemented for certain Desktop Environments.
 /// Not all applications use portals, even if they
 /// are provided to the sandbox.
-#[derive(Eq, Hash, PartialEq, Deserialize, Serialize, ValueEnum, Clone, Debug)]
+#[derive(
+    Eq,
+    Hash,
+    PartialEq,
+    PartialOrd,
+    Ord,
+    Deserialize,
+    Serialize,
+    ValueEnum,
+    Clone,
+    Debug,
+    Decode,
+    Encode,
+)]
 #[serde(deny_unknown_fields)]
 pub enum Portal {
     Background = 0,

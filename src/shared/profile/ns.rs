@@ -1,10 +1,11 @@
+use bitcode::{Decode, Encode};
 use clap::ValueEnum;
 use landlock::ruleset::NamespaceType;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     cli,
-    shared::{Set, extend_option},
+    shared::{SortVec, extend_sortvec},
 };
 
 /// All namespaces besides ALL
@@ -19,21 +20,21 @@ pub static NAMESPACES: [Namespace; 6] = [
 
 /// Namespaces. By default, none are shared. You will likely not need to use these
 /// directly, as they are included in relevant features.
-#[derive(PartialEq, Eq, Deserialize, Serialize, Clone, Debug, Default)]
+#[derive(PartialEq, Eq, Deserialize, Serialize, Clone, Debug, Default, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub struct Namespaces {
     /// The set of namespaces that should be shared from the host, rather than creating
     /// an isolated namespace for the sandbox.
-    pub shared: Option<Set<Namespace>>,
+    pub shared: Option<SortVec<Namespace>>,
 
     /// The set of namespaces that the sandbox should be permitted to create.
-    pub permitted: Option<Set<Namespace>>,
+    pub permitted: Option<SortVec<Namespace>>,
 }
 impl Namespaces {
     /// Merge two Namespaces.
     pub fn merge(&mut self, ns: Self) {
-        extend_option(&mut self.permitted, ns.permitted);
-        extend_option(&mut self.shared, ns.shared);
+        extend_sortvec(&mut self.permitted, ns.permitted);
+        extend_sortvec(&mut self.shared, ns.shared);
     }
 
     /// Construct a Namespace from the command line.
@@ -51,7 +52,21 @@ impl Namespaces {
 
 /// Namespaces. By default, none are shared. You will likely not need to use these
 /// directly, as they are included in relevant features.
-#[derive(Eq, Hash, PartialEq, Deserialize, Serialize, ValueEnum, Clone, Copy, Debug)]
+#[derive(
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    PartialEq,
+    Deserialize,
+    Serialize,
+    ValueEnum,
+    Clone,
+    Copy,
+    Debug,
+    Decode,
+    Encode,
+)]
 #[serde(deny_unknown_fields)]
 pub enum Namespace {
     /// Enable all namespaces

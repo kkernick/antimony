@@ -2,7 +2,7 @@ name = "fonts"
 description = "Provide host fonts and config."
 
 [files.user]
-ro = ["$HOME/.fonts", "$XDG_DATA_HOME/fontconfig", "$XDG_DATA_HOME/fonts", "$XDG_CONFIG_HOME/fontconfig"]
+ro = ["$HOME/.fonts", "$XDG_CONFIG_HOME/fontconfig", "$XDG_DATA_HOME/fontconfig", "$XDG_DATA_HOME/fonts"]
 
 [files.platform]
-ro = ["/usr/share/fonts", "/usr/share/fontconfig", "/etc/fonts", "/usr/share/poppler"]
+ro = ["/etc/fonts", "/usr/share/fontconfig", "/usr/share/fonts", "/usr/share/poppler"]

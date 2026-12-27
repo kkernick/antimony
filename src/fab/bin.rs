@@ -13,6 +13,7 @@ use crate::{
         find::{self, DirType, WildcardFilter},
         landlock::RX,
         profile::{Profile, files::FileMode},
+        sortvec::SortVec,
         store::Object,
         utility,
         which::which,
@@ -34,7 +35,7 @@ use std::{
 use temp::Temp;
 
 /// System folders for binaries.
-pub static BINARY_ROOTS: LazyLock<Set<String>> = LazyLock::new(|| {
+pub static BINARY_ROOTS: LazyLock<SortVec<String>> = LazyLock::new(|| {
     [
         "/usr/bin/",
         "/bin/",
@@ -78,22 +79,22 @@ pub enum Type {
 #[derive(Default, bitcode::Encode, bitcode::Decode, Debug)]
 pub struct ParseReturn {
     /// ELF files, to be passed to the library fabricator.
-    pub elf: Set<String>,
+    pub elf: SortVec<String>,
 
     /// Regular files, which act as heuristics for library folders.
-    pub files: Set<String>,
+    pub files: SortVec<String>,
 
     /// Script files, which need no further parsing, but must be mounted.
-    pub scripts: Set<String>,
+    pub scripts: SortVec<String>,
 
     /// Symlinks
-    pub symlinks: Set<(String, String)>,
+    pub symlinks: SortVec<(String, String)>,
 
     /// Localized values
     pub localized: Map<String, String>,
 
     /// Library directories.
-    pub directories: Set<String>,
+    pub directories: SortVec<String>,
 }
 impl ParseReturn {
     /// Construct a new object
@@ -274,7 +275,7 @@ fn parse(
                 // Resolve shell commands for scripts
                 if header.ends_with("sh") {
                     #[rustfmt::skip]
-                    let out: Set<_> = Spawner::abs(utility("dumper"))
+                    let out: SortVec<_> = Spawner::abs(utility("dumper"))
                         .args([
                             "run",
                             "--path", &resolved,
@@ -399,18 +400,16 @@ pub fn collect(
     if let Some(binaries) = &profile.binaries {
         timer!("::collect::wildcard", {
             // Separate the wildcards from the files/dirs.
-            let (wildcards, flat): (Vec<_>, Set<_>) =
-                binaries.into_par_iter().partition(|e| e.contains('*'));
+            let (wildcards, flat): (SortVec<_>, SortVec<_>) = binaries
+                .clone()
+                .into_par_iter()
+                .partition(|e| e.contains('*'));
 
             flat.into_par_iter().for_each(|f| {
-                resolved.insert(f.clone());
+                resolved.insert(f);
             });
 
-            if let Ok(cards) = find::wildcards(
-                &wildcards.into_iter().map(String::from).collect::<Vec<_>>(),
-                false,
-                WildcardFilter::Files,
-            ) {
+            if let Ok(cards) = find::wildcards(wildcards.as_slice(), false, WildcardFilter::Files) {
                 for card in cards {
                     resolved.insert(card);
                 }
@@ -495,7 +494,7 @@ pub fn collect(
     Ok(ret)
 }
 
-pub fn update_dirs(str: &str, directories: &mut Set<String>) {
+pub fn update_dirs(str: &str, directories: &mut SortVec<String>) {
     let path = Path::new(str);
     if path.is_dir() {
         directories.insert(str.to_owned());
@@ -547,7 +546,11 @@ fn walk_link_inner(path: &Path, mut dirs: Set<PathBuf>, remaining: usize) -> Set
 }
 
 /// Mount the system binary roots, including links to elsewhere on the file system
-pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, info: &mut FabInfo) {
+pub fn mount_host(
+    binaries: &mut SortVec<String>,
+    directories: &mut SortVec<String>,
+    info: &mut FabInfo,
+) {
     binaries.remove("/usr/bin");
     info.profile.libraries.get_or_insert_default().no_sof = Some(true);
     binaries.insert(info.profile.app_path(info.name).into_owned());
@@ -629,7 +632,7 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
                             !ROOTS.iter().any(|root| dest.starts_with(root.as_str()))
                                 && !BINARY_ROOTS.iter().any(|r| dest.starts_with(r))
                         })
-                        .collect::<Set<_>>(),
+                        .collect::<SortVec<_>>(),
                 )
             } else {
                 None
@@ -661,7 +664,7 @@ pub fn mount_host(binaries: &mut Set<String>, directories: &mut Set<String>, inf
 #[allow(clippy::too_many_lines)]
 pub fn fabricate(info: &mut FabInfo) -> Result<()> {
     let mut binaries = info.profile.binaries.clone().unwrap_or_default();
-    let mut directories: Set<_> = BINARY_ROOTS.iter().map(ToString::to_string).collect();
+    let mut directories: SortVec<_> = BINARY_ROOTS.iter().map(ToString::to_string).collect();
 
     let skip = binaries.contains("/usr/bin");
     if skip {

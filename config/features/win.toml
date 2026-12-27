@@ -1,6 +1,6 @@
 name = "win"
 description = "Run Windows applications via Wine"
 caveat = "This feature requires vast permissions"
-requires = ["xorg", "fonts", "vulkan", "udev", "bin", "dri", "locale", "machine-id"]
+requires = ["bin", "dri", "fonts", "locale", "machine-id", "udev", "vulkan", "xorg"]
 conflicts = ["hardened_malloc"]
 devices = ["/dev"]

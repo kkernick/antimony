@@ -5,7 +5,7 @@ features = ["dri", "vulkan", "wayland"]
 policy = "Enabled"
 
 [ipc]
-portals = ["Settings", "FileChooser"]
+portals = ["FileChooser", "Settings"]
 
 [files]
 passthrough = "rw"

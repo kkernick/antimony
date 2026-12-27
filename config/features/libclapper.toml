@@ -1,6 +1,6 @@
 name = "libclapper"
 description = "Clapper as a library"
-requires = ["pipewire", "vaapi", "gst"]
+requires = ["gst", "pipewire", "vaapi"]
 
 [libraries]
 files = ["clapper*", "libclapper*"]

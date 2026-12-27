@@ -5,4 +5,4 @@ description = "Give applications network connectivity."
 shared = ["Net"]
 
 [files.platform]
-ro = ["/usr/share/pki", "/etc/resolv.conf", "/etc/ca-certificates", "/usr/share/ssl", "/etc/hosts", "/etc/host.conf", "/etc/nsswitch.conf", "/etc/pki", "/usr/share/ca-certificates", "/etc/gai.conf", "/etc/ssl"]
+ro = ["/etc/ca-certificates", "/etc/gai.conf", "/etc/host.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/pki", "/etc/resolv.conf", "/etc/ssl", "/usr/share/ca-certificates", "/usr/share/pki", "/usr/share/ssl"]

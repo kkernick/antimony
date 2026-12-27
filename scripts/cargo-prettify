@@ -1,11 +1,10 @@
 #!/bin/bash
 
-export AT_HOME=$(git rev-parse --show-toplevel)
-
+export ROOT=$(git rev-parse --show-toplevel)
 if [[ -n $CARGO_TARGET_DIR ]]; then
   TARGET=$CARGO_TARGET_DIR
 else
-  TARGET=$AT_HOME/target
+  TARGET=$ROOT/target
 fi
 
 cargo build --bin antimony_prettify

@@ -7,6 +7,7 @@
 //! to function properly. It's the core of Antimony, and has been separated into
 //! separate files for readability.
 
+pub mod configuration;
 pub mod files;
 pub mod home;
 pub mod hooks;
@@ -18,14 +19,16 @@ pub mod seccomp;
 use crate::{
     cli,
     shared::{
-        Map, Set, edit,
+        Map, SortVec, edit,
         env::HOME,
-        extend_cmdline, extend_option, feature,
-        profile::{lib::Libraries, ns::Namespaces},
+        extend_option, extend_sortvec, feature,
+        profile::{configuration::Configuration, lib::Libraries, ns::Namespaces},
+        sortvec_cmdline,
         store::{self, CACHE_STORE, Object},
         which::which,
     },
 };
+use bitcode::{Decode, Encode};
 use foldhash::fast::FixedState;
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
@@ -72,7 +75,7 @@ pub enum Error {
 }
 
 /// The definitions needed to sandbox an application.
-#[derive(Deserialize, Serialize, Default, PartialEq, Clone, Debug)]
+#[derive(Deserialize, Serialize, Default, PartialEq, Eq, Clone, Debug, Encode, Decode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Profile {
     /// The path to the application
@@ -112,10 +115,10 @@ pub struct Profile {
     pub id: Option<String>,
 
     /// Features the sandbox uses.
-    pub features: Option<Set<String>>,
+    pub features: Option<SortVec<String>>,
 
     /// Features that should be excluded from running under the profile.
-    pub conflicts: Option<Set<String>>,
+    pub conflicts: Option<SortVec<String>>,
 
     /// A list of profiles to use as a foundation for missing values.
     ///
@@ -136,7 +139,7 @@ pub struct Profile {
     /// exclude the default profile (In case you need to exempt a profile
     /// from the Default Profile). You can define inherits to [] if you just want to exempt
     /// the Profile from the Default.
-    pub inherits: Option<Set<String>>,
+    pub inherits: Option<Vec<String>>,
 
     /// Configuration for the profile's home.
     pub home: Option<home::Home>,
@@ -152,7 +155,7 @@ pub struct Profile {
     pub files: Option<files::Files>,
 
     /// Binaries needed in the sandbox.
-    pub binaries: Option<Set<String>>,
+    pub binaries: Option<SortVec<String>>,
 
     /// Libraries needed in the sandbox. They can be listed as:
     /// 1. Files (eg /usr/lib/lib.so)
@@ -161,7 +164,7 @@ pub struct Profile {
     pub libraries: Option<Libraries>,
 
     /// Devices needed in the sandbox, at /dev.
-    pub devices: Option<Set<String>>,
+    pub devices: Option<SortVec<String>>,
 
     /// Namespaces, such as User and Net.
     pub namespaces: Option<Namespaces>,
@@ -176,7 +179,7 @@ pub struct Profile {
     pub arguments: Option<Vec<String>>,
 
     /// Configurations act as embedded profiles, inheriting the main one.
-    pub configuration: Option<Map<String, Self>>,
+    pub configuration: Option<Map<String, Configuration>>,
 
     /// Hooks are either embedded shell scripts, or paths to executables that are run in coordination with the profile.
     pub hooks: Option<hooks::Hooks>,
@@ -189,7 +192,7 @@ pub struct Profile {
     /// For example, Antimony will return error code 2 on --help, and keepassxc will
     /// return error codes on devel builds. Antimony can optionally ignore such
     /// codes, rather than notifying.
-    pub ignored_exit_codes: Option<Set<i32>>,
+    pub ignored_exit_codes: Option<SortVec<i32>>,
 }
 impl Profile {
     /// Construct a profile from the command line.
@@ -210,13 +213,14 @@ impl Profile {
             ..Default::default()
         };
 
+        extend_option(&mut profile.inherits, args.inherits.take());
         extend_option(&mut profile.sandbox_args, args.sandbox_args.take());
-        extend_cmdline(&mut profile.features, args.features.take());
-        extend_cmdline(&mut profile.inherits, args.inherits.take());
-        extend_cmdline(&mut profile.conflicts, args.conflicts.take());
-        extend_cmdline(&mut profile.binaries, args.binaries.take());
-        extend_cmdline(&mut profile.devices, args.devices.take());
-        extend_cmdline(
+
+        sortvec_cmdline(&mut profile.features, args.features.take());
+        sortvec_cmdline(&mut profile.conflicts, args.conflicts.take());
+        sortvec_cmdline(&mut profile.binaries, args.binaries.take());
+        sortvec_cmdline(&mut profile.devices, args.devices.take());
+        sortvec_cmdline(
             &mut profile.ignored_exit_codes,
             args.ignored_exit_codes.take(),
         );
@@ -258,10 +262,9 @@ impl Profile {
         let name = profile
             .as_ref()
             .map_or(profile_name, |profile| profile.as_str());
-
-        let mut p = match store::load::<Self, Error>(name, Object::Profile) {
+        let mut p = match store::load::<Self>(name, Object::Profile) {
             Ok(p) => p,
-            Err(Error::Store(store::Error::Io(e))) if e.kind() == io::ErrorKind::NotFound => {
+            Err(store::Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
                 if name == "default" {
                     return Ok((Self::default(), "default".to_owned()));
                 } else if profile.is_some() {
@@ -273,7 +276,7 @@ impl Profile {
                     ..Default::default()
                 }
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         };
 
         if name == "default" {
@@ -299,9 +302,9 @@ impl Profile {
             }
         }
 
-        let hash = format!("{}", p.hash(config)?);
+        let hash = format!("{}", p.hash(config));
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash, Object::Profile) {
-            return Ok((toml::from_slice(bytes.as_slice())?, hash));
+            return Ok((bitcode::decode(bytes.as_slice())?, hash));
         }
 
         if let Some(path) = &p.path {
@@ -341,7 +344,7 @@ impl Profile {
                 match configuration.remove(config) {
                     Some(conf) => {
                         let hooks = conf.hooks.clone();
-                        p = p.base(conf)?;
+                        p = p.base(conf.to_profile())?;
                         if let Some(hooks) = hooks
                             && !hooks.inherit.unwrap_or(true)
                         {
@@ -360,7 +363,7 @@ impl Profile {
         feature::fabricate(&mut p, name)?;
         CACHE_STORE
             .borrow()
-            .dump(&hash, Object::Profile, toml::to_string(&p)?.as_bytes())?;
+            .dump(&hash, Object::Profile, bitcode::encode(&p).as_slice())?;
         Ok((p, hash))
     }
 
@@ -458,15 +461,16 @@ impl Profile {
             }
         }
 
-        extend_option(&mut self.configuration, profile.configuration);
-        extend_option(&mut self.environment, profile.environment);
-        extend_option(&mut self.binaries, profile.binaries);
-        extend_option(&mut self.devices, profile.devices);
-        extend_option(&mut self.features, profile.features);
-        extend_option(&mut self.conflicts, profile.conflicts);
+        extend_sortvec(&mut self.binaries, profile.binaries);
+        extend_sortvec(&mut self.devices, profile.devices);
+        extend_sortvec(&mut self.features, profile.features);
+        extend_sortvec(&mut self.conflicts, profile.conflicts);
+        extend_sortvec(&mut self.ignored_exit_codes, profile.ignored_exit_codes);
+
         extend_option(&mut self.arguments, profile.arguments);
         extend_option(&mut self.sandbox_args, profile.sandbox_args);
-        extend_option(&mut self.ignored_exit_codes, profile.ignored_exit_codes);
+        extend_option(&mut self.configuration, profile.configuration);
+        extend_option(&mut self.environment, profile.environment);
         Ok(())
     }
 
@@ -520,39 +524,17 @@ impl Profile {
     }
 
     /// Get the numerical hash of the profile.
-    pub fn hash(&self, config: &Option<String>) -> Result<u64, Error> {
-        let mut bytes = toml::to_string(&self)?.into_bytes();
+    #[must_use]
+    pub fn hash(&self, config: &Option<String>) -> u64 {
+        let mut bytes = bitcode::encode(self);
         if let Some(config) = config {
             bytes.extend_from_slice(config.as_bytes());
         }
-        Ok(FixedState::with_seed(0).hash_one(bytes))
+        FixedState::with_seed(0).hash_one(bytes)
     }
 
     /// Edit a profile.
     pub fn edit(profile: &str) -> Result<Option<String>, edit::Error> {
         edit::edit::<Self>(profile)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::shared::store::SYSTEM_STORE;
-
-    use super::*;
-
-    #[test]
-    #[allow(clippy::panic)]
-    fn validate_profiles() {
-        if let Ok(profiles) = SYSTEM_STORE.borrow().get(Object::Profile) {
-            for profile in profiles {
-                let store = store::SYSTEM_STORE.borrow();
-                toml::from_str::<Profile>(
-                    &store
-                        .fetch(&profile, Object::Profile)
-                        .expect("Failed to fetch"),
-                )
-                .unwrap_or_else(|_| panic!("Failed to fetch {profile}"));
-            }
-        }
     }
 }

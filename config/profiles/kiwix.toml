@@ -1,6 +1,6 @@
 path = "kiwix-desktop"
 id = "org.kiwix.desktop"
-features = ["dns", "kf6", "https", "qt6-webengine"]
+features = ["dns", "https", "kf6", "qt6-webengine"]
 conflicts = ["hardened_malloc"]
 binaries = ["aria2c"]
 

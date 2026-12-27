@@ -1,9 +1,9 @@
 path = "io.gitlab.news_flash.NewsFlash"
-features = ["libadwaita", "webkit", "mpris", "https", "dns", "xdg-open", "libclapper"]
+features = ["dns", "https", "libadwaita", "libclapper", "mpris", "webkit", "xdg-open"]
 
 [home]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Inhibit", "Background"]
+portals = ["Background", "FileChooser", "Inhibit"]
 owns = ["org.mpris.MediaPlayer2.Newsflash"]

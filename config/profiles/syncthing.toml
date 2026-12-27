@@ -4,4 +4,4 @@ features = ["network"]
 policy = "Enabled"
 
 [ipc.network]
-bind = [22000, 8384]
+bind = [8384, 22000]

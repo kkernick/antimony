@@ -9,4 +9,4 @@ files = ["libglycin*", "librsvg*"]
 directories = ["glycin-loaders"]
 
 [files.resources]
-ro = ["/usr/share/glycin-loaders/", "/usr/include/glycin-2/", "/usr/include/glycin-gtk4-2/"]
+ro = ["/usr/include/glycin-2/", "/usr/include/glycin-gtk4-2/", "/usr/share/glycin-loaders/"]

@@ -4,6 +4,7 @@ use crate::{
     fab::resolve,
     shared::{extend_option, which::AntimonyWhich},
 };
+use bitcode::{Decode, Encode};
 use log::Level;
 use nix::{errno, unistd::pipe};
 use serde::{Deserialize, Serialize};
@@ -41,7 +42,7 @@ pub enum HookError {
 }
 
 /// The Hooks structure contains both pre and post hooks.
-#[derive(Deserialize, Serialize, Default, Clone, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Default, Clone, PartialEq, Eq, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub struct Hooks {
     /// Pre-Hooks are run before the executes.
@@ -73,7 +74,7 @@ impl Hooks {
     }
 }
 
-#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug, Decode, Encode)]
 pub enum Type {
     Shell = 0,
     Program = 1,
@@ -87,7 +88,7 @@ pub enum Type {
 ///     `ANTIMONY_NAME`: The name of the current profile.
 ///     `ANTIMONY_HOME`: The path to the home folder, if it exists.
 ///     `ANTIMONY_CACHE`: The cache of the profile in /usr/share/antimony/cache
-#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub struct Hook {
     /// An optional name to identify the process.

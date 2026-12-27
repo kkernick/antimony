@@ -1,6 +1,6 @@
 path = "tubefeeder"
 id = "de.schmidhuberj.tubefeeder"
-features = ["libadwaita", "dns", "gio", "https", "libpeas", "libclapper"]
+features = ["dns", "gio", "https", "libadwaita", "libclapper", "libpeas"]
 
 [home]
 policy = "Enabled"

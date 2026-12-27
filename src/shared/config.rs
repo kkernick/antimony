@@ -1,7 +1,7 @@
 #![allow(clippy::missing_docs_in_private_items)]
 //! The configuration file is a global configuration for Antimony.
 
-use crate::shared::{Set, edit, env::USER_NAME, extend_option};
+use crate::shared::{edit, env::USER_NAME, extend_sortvec, sortvec::SortVec};
 use serde::{Deserialize, Serialize};
 use std::{
     env,
@@ -29,8 +29,8 @@ fn digest_config() -> ConfigFile {
 #[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigFile {
-    pub privileged_users: Option<Set<String>>,
-    pub library_roots: Option<Set<String>>,
+    pub privileged_users: Option<SortVec<String>>,
+    pub library_roots: Option<SortVec<String>>,
 }
 impl ConfigFile {
     #[must_use]
@@ -46,8 +46,8 @@ impl ConfigFile {
     }
 
     pub fn merge(&mut self, config: Self) {
-        extend_option(&mut self.library_roots, config.library_roots);
-        extend_option(&mut self.privileged_users, config.privileged_users);
+        extend_sortvec(&mut self.library_roots, config.library_roots);
+        extend_sortvec(&mut self.privileged_users, config.privileged_users);
     }
 
     fn new(config_path: &Path) -> Self {

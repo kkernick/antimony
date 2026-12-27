@@ -8,9 +8,17 @@ pub mod lib;
 pub mod ns;
 
 use crate::{
-    fab::lib::ROOTS, shared::{
-        Set, ThreadMap, cache::{self, CacheStatic}, env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME}, landlock::LandlockPolicy, profile::Profile, store::{CACHE_STORE, Object},
-    }, timer,
+    fab::lib::ROOTS,
+    shared::{
+        ThreadMap,
+        cache::{self, CacheStatic},
+        env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME},
+        landlock::LandlockPolicy,
+        profile::Profile,
+        sortvec::SortVec,
+        store::{CACHE_STORE, Object},
+    },
+    timer,
 };
 use anyhow::Result;
 use dashmap::DashMap;
@@ -83,7 +91,7 @@ pub static POOL_INIT: AtomicBool = AtomicBool::new(false);
 
 /// Discover application folders across the filesystem.
 #[must_use]
-pub fn find_folders(name: &str) -> Set<String> {
+pub fn find_folders(name: &str) -> SortVec<String> {
     // Each is sent to the library fabricator, in case they contain anything,
     // and are then mounted directly.
     [
@@ -176,11 +184,11 @@ fn elf_filter(path: &str) -> io::Result<bool> {
 /// ```
 ///
 #[inline]
-pub fn ldd(path: &str) -> Result<Set<String>> {
+pub fn ldd(path: &str) -> Result<SortVec<String>> {
     timer!(
         "::ldd",
         if fs::read_link(path).is_ok() {
-            Ok(Set::default())
+            Ok(SortVec::default())
         } else {
             let ld = if in_lib(path)
                 && let Some(parent) = Path::new(path).parent()
@@ -233,7 +241,7 @@ pub fn ldd(path: &str) -> Result<Set<String>> {
                     })
                     .collect()
             } else {
-                Set::default()
+                SortVec::default()
             };
             Ok(depends)
         }
@@ -250,14 +258,14 @@ pub fn ldd(path: &str) -> Result<Set<String>> {
 ///
 /// get_libraries("/proc/self/exe").expect("Failed to LDD self");
 /// ```
-pub fn get_libraries(path: &str) -> Result<Set<String>> {
+pub fn get_libraries(path: &str) -> Result<SortVec<String>> {
     timer!("::get_libraries", {
-        let libraries = if let Ok(Some(libraries)) = get_cache::<Set<String>>(path, Object::Library)
-        {
-            libraries
-        } else {
-            write_cache(path, ldd(path)?, Object::Library)?
-        };
+        let libraries =
+            if let Ok(Some(libraries)) = get_cache::<SortVec<String>>(path, Object::Library) {
+                libraries
+            } else {
+                write_cache(path, ldd(path)?, Object::Library)?
+            };
         Ok(libraries)
     })
 }

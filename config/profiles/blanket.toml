@@ -1,5 +1,5 @@
 id = "com.rafaelmardojai.Blanket"
-features = ["pipewire", "libadwaita", "gst", "mpris"]
+features = ["gst", "libadwaita", "mpris", "pipewire"]
 
 [ipc]
-portals = ["FileChooser", "Inhibit", "Background"]
+portals = ["Background", "FileChooser", "Inhibit"]

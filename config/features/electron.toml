@@ -1,15 +1,15 @@
 name = "electron"
 description = "For Chromium/Electron applications"
-requires = ["user-ns", "gtk3"]
+requires = ["gtk3", "user-ns"]
 conflicts = ["hardened_malloc"]
-devices = ["/dev/urandom", "/dev/null", "/dev/shm"]
+devices = ["/dev/null", "/dev/shm", "/dev/urandom"]
 
 [home]
 lock = true
 lock_policy = "Abort"
 
 [libraries]
-files = ["libnss*", "libsoftokn3*", "libsmime3*", "libfreeblpriv3*"]
+files = ["libfreeblpriv3*", "libnss*", "libsmime3*", "libsoftokn3*"]
 
 [files.permissions]
 "/dev/shm" = "rw"

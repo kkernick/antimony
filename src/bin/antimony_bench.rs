@@ -32,7 +32,6 @@ use std::{
     env::{self, current_exe},
     fs,
     io::IoSlice,
-    iter,
     os::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{
@@ -99,11 +98,6 @@ pub struct SetupArgs {
     #[arg(long)]
     pub recipe: String,
 
-    /// Use a SECCOMP Notifier to spoof linkat for Antimony < 2.4.0. This will cause
-    /// all benchmark attempts to fail, hence hyperfine is run with ignore-failure.
-    #[arg(long, default_value_t = false)]
-    pub seccomp: bool,
-
     /// Additional commands to pass to `antimony_builder`
     #[arg(long, value_delimiter = ' ', num_args = 1..)]
     pub builder_args: Option<Vec<String>>,
@@ -141,10 +135,6 @@ pub struct RunArgs {
     /// Additional commands to pass to hyperfine
     #[arg(long, value_delimiter = ' ', num_args = 1..)]
     pub hyperfine_args: Option<Vec<String>>,
-
-    /// If we're running under SECCOMP
-    #[arg(long, default_value_t = false)]
-    pub seccomp: bool,
 
     /// Manually delete the `CACHE_DIR`  instead of using `antimony refresh`
     #[arg(long, default_value_t = false)]
@@ -240,7 +230,11 @@ fn setup(cli: SetupArgs) -> Result<()> {
     flag::register(consts::SIGINT, Arc::clone(&term))?;
 
     if let Some(checkout) = &cli.checkout {
-        Spawner::new("git")?.arg("stash").spawn()?.wait()?;
+        Spawner::new("git")?
+            .arg("stash")
+            .arg("-u")
+            .spawn()?
+            .wait()?;
 
         // Checkout the desired state, but only for code and Cargo.
         Spawner::new("git")?
@@ -285,24 +279,18 @@ fn setup(cli: SetupArgs) -> Result<()> {
         ]).preserve_env(true).new_privileges(true).env("PATH", "/usr/sbin:/usr/bin").env("NOTIFY", "none").env("AT_LANDLOCK", "false");
 
         let notify_socket = temp::Builder::new().create::<temp::Directory>()?;
-        let _monitor = if cli.seccomp {
-            let mut filter = Filter::new(Action::Allow)?;
-            filter.add_rule(Action::Notify, Syscall::from_name("linkat")?)?;
+        let mut filter = Filter::new(Action::Allow)?;
+        filter.add_rule(Action::Notify, Syscall::from_name("linkat")?)?;
 
-            filter.set_notifier(Notifier::new(
-                notify_socket.full().join("monitor"),
-                String::from("antimony_bench"),
-            ));
-            handle.seccomp_i(filter);
-            Some(
-                Spawner::abs(current_exe()?.to_string_lossy())
-                    .args(["monitor", &notify_socket.full().to_string_lossy()])
-                    .output(spawn::StreamMode::Log(log::Level::Info))
-                    .spawn()?,
-            )
-        } else {
-            None
-        };
+        filter.set_notifier(Notifier::new(
+            notify_socket.full().join("monitor"),
+            String::from("antimony_bench"),
+        ));
+        handle.seccomp_i(filter);
+        let _monitor = Spawner::abs(current_exe()?.to_string_lossy())
+            .args(["monitor", &notify_socket.full().to_string_lossy()])
+            .output(spawn::StreamMode::Log(log::Level::Info))
+            .spawn()?;
 
         println!("Building recipe");
         let path = Spawner::abs(format!("{target_dir}/debug/antimony_build"))
@@ -327,10 +315,6 @@ fn setup(cli: SetupArgs) -> Result<()> {
         handle.args_i(["/usr/sbin/antimony_bench", "run"]);
         handle.args_i(cli.profiles);
         handle.args_i(cli.passthrough.unwrap_or_default());
-        if cli.seccomp {
-            handle.arg_i("--seccomp");
-        }
-
         handle.spawn()?.wait()?;
         Ok(())
     }()?;
@@ -369,15 +353,13 @@ fn run(cli: RunArgs) -> Result<()> {
     let mut args: Vec<Cow<'static, str>> = vec![
         "--shell=none",
         "--metrics",
-        "time_wall_clock:us,memory_peak_resident",
+        "time_wall_clock:ms,memory_peak_resident",
+        "--ignore-failure",
     ]
     .into_iter()
     .map(Cow::Borrowed)
     .collect();
 
-    if cli.seccomp {
-        args.push(Cow::Borrowed("--ignore-failure"));
-    }
     if cli.output {
         args.push(Cow::Borrowed("--show-output"));
     }
@@ -390,15 +372,6 @@ fn run(cli: RunArgs) -> Result<()> {
     if let Some(min) = cli.min {
         args.extend([Cow::Borrowed("-m"), Cow::Owned(min.to_string())]);
     }
-
-    #[rustfmt::skip]
-    let post: Vec<String> = if cli.seccomp {
-       iter::once("--disable-ipc").map(String::from)
-       .collect()
-    } else {
-        ["--sandbox-args='# true !'", "--binaries", "true", "--conflicts", "daemon"].into_iter().map(String::from)
-        .collect()
-    };
 
     if benchmarks.contains(&Benchmark::Refresh) {
         let local = HOME_PATH.join(".local").join("bin");
@@ -419,7 +392,6 @@ fn run(cli: RunArgs) -> Result<()> {
             .into_iter()
             .map(String::from)
             .collect();
-            command.extend(post.iter().cloned());
 
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
@@ -452,7 +424,6 @@ fn run(cli: RunArgs) -> Result<()> {
                 .into_iter()
                 .map(String::from)
                 .collect();
-            command.extend(post.iter().cloned());
 
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
@@ -562,7 +533,6 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                                 {
                                     return;
                                 }
-
                                 if call == linkat {
                                     resp.flags = 0;
                                 }

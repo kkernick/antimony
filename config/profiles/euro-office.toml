@@ -1,6 +1,6 @@
 path = "/usr/bin/euro-office-euro-office"
 id = "euro-office-euro-office"
-features = ["daemon", "qt6", "gtk3"]
+features = ["daemon", "gtk3", "qt6"]
 
 [home]
 policy = "Enabled"

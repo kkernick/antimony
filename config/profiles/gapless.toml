@@ -1,11 +1,11 @@
 id = "com.github.neithern.g4music"
-features = ["pipewire", "libadwaita", "gst", "mpris"]
+features = ["gst", "libadwaita", "mpris", "pipewire"]
 
 [home]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Inhibit", "Background"]
+portals = ["Background", "FileChooser", "Inhibit"]
 
 [files.user]
 rw = ["Music"]

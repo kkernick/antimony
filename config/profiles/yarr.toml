@@ -1,4 +1,4 @@
-features = ["https", "dns"]
+features = ["dns", "https"]
 
 [home]
 policy = "Enabled"

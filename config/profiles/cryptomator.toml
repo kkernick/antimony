@@ -1,7 +1,7 @@
 path = "/opt/cryptomator/bin/cryptomator"
 notes = "You cannot actually mount volumes though antimony, as that requires privilege."
 id = "org.cryptomator.Cryptomator"
-features = ["xorg", "gtk3"]
+features = ["gtk3", "xorg"]
 binaries = ["sh"]
 
 [home]
@@ -11,4 +11,4 @@ policy = "Enabled"
 portals = ["FileChooser"]
 
 [libraries]
-files = ["libpthread*", "librt*", "libX*", "libappindicator*", "libgthread*"]
+files = ["libX*", "libappindicator*", "libgthread*", "libpthread*", "librt*"]

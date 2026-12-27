@@ -2,4 +2,4 @@ name = "keyctl"
 description = "Permit keyctl syscalls"
 
 [seccomp]
-allowed = ["keyctl", "add_key", "request_key"]
+allowed = ["add_key", "keyctl", "request_key"]

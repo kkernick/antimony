@@ -1,22 +1,23 @@
 use crate::{
     cli,
-    shared::{Set, extend_option},
+    shared::{SortVec, extend_sortvec},
 };
+use bitcode::{Decode, Encode};
 use serde::{Deserialize, Serialize};
 
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Libraries {
     pub no_sof: Option<bool>,
 
     /// The library roots to search. Borrows the definitions from /etc/antimony.conf
-    pub roots: Option<Set<String>>,
+    pub roots: Option<SortVec<String>>,
 
     /// Files and Wildcards matching files.
-    pub files: Option<Set<String>>,
+    pub files: Option<SortVec<String>>,
 
     /// Directories and Wildcards matching directories.
-    pub directories: Option<Set<String>>,
+    pub directories: Option<SortVec<String>>,
 }
 impl Libraries {
     /// Merge two file set together.
@@ -25,9 +26,9 @@ impl Libraries {
             self.no_sof = libraries.no_sof;
         }
 
-        extend_option(&mut self.roots, libraries.roots);
-        extend_option(&mut self.files, libraries.files);
-        extend_option(&mut self.directories, libraries.directories);
+        extend_sortvec(&mut self.roots, libraries.roots);
+        extend_sortvec(&mut self.files, libraries.files);
+        extend_sortvec(&mut self.directories, libraries.directories);
     }
 
     /// Construct a file set from the command line.
@@ -37,19 +38,19 @@ impl Libraries {
             ret.get_or_insert_default()
                 .files
                 .get_or_insert_default()
-                .extend(files);
+                .merge(files.into());
         }
         if let Some(directories) = args.directories.take() {
             ret.get_or_insert_default()
                 .directories
                 .get_or_insert_default()
-                .extend(directories);
+                .merge(directories.into());
         }
         if let Some(roots) = args.roots.take() {
             ret.get_or_insert_default()
                 .roots
                 .get_or_insert_default()
-                .extend(roots);
+                .merge(roots.into());
         }
         if args.no_sof {
             ret.get_or_insert_default().no_sof = Some(true);

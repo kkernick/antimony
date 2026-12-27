@@ -1,8 +1,8 @@
 id = "org.gnome.gitlab.somas.Apostrophe"
-features = ["gtksourceview", "libadwaita", "python", "webkit", "libspelling"]
+features = ["gtksourceview", "libadwaita", "libspelling", "python", "webkit"]
 
 [home]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Documents"]
+portals = ["Documents", "FileChooser"]

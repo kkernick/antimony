@@ -1,12 +1,12 @@
 id = "org.deskflow.deskflow"
-features = ["qt6-plugins", "qt6-qml", "lan", "tray"]
+features = ["lan", "qt6-plugins", "qt6-qml", "tray"]
 binaries = ["deskflow-core"]
 
 [home]
 policy = "Enabled"
 
 [ipc]
-portals = ["InputCapture", "RemoteDesktop"]
+portals = ["RemoteDesktop", "InputCapture"]
 
 [libraries]
 files = ["/usr/lib/libnss*"]

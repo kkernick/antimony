@@ -1,10 +1,10 @@
 name = "dri"
 description = "DRI for accelerated video rendering"
-devices = ["/dev/udmabuf", "/dev/dri"]
+devices = ["/dev/dri", "/dev/udmabuf"]
 
 [libraries]
-files = ["libEGL*", "libGL*", "libgallium*", "libMesa*"]
+files = ["libEGL*", "libGL*", "libMesa*", "libgallium*"]
 directories = ["dri", "gbm"]
 
 [files.platform]
-ro = ["/etc/OpenCL/", "/sys/dev/char", "/usr/share/libdrm", "/usr/share/drirc.d", "/usr/share/glvnd", "/sys/devices/pci0000:00"]
+ro = ["/etc/OpenCL/", "/sys/dev/char", "/sys/devices/pci0000:00", "/usr/share/drirc.d", "/usr/share/glvnd", "/usr/share/libdrm"]

@@ -1,4 +1,4 @@
-features = ["electron", "localhost", "kf6", "tray"]
+features = ["electron", "kf6", "localhost", "tray"]
 
 [home]
 policy = "Enabled"

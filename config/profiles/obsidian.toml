@@ -4,4 +4,4 @@ features = ["electron", "xdg-open"]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Documents"]
+portals = ["Documents", "FileChooser"]

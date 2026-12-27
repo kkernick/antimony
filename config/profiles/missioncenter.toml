@@ -1,6 +1,6 @@
 id = "io.missioncenter.MissionCenter"
-features = ["sys", "libadwaita", "cgroup", "gio", "passwd", "applications", "network"]
-binaries = ["missioncenter-magpie", "/usr/share/antimony/utilities/antimony-spawn=/app/bin/missioncenter-spawner", "sh"]
+features = ["applications", "cgroup", "gio", "libadwaita", "network", "passwd", "sys"]
+binaries = ["/usr/share/antimony/utilities/antimony-spawn=/app/bin/missioncenter-spawner", "missioncenter-magpie", "sh"]
 devices = ["/dev/udmabuf"]
 
 [files.platform]

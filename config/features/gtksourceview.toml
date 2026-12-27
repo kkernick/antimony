@@ -5,4 +5,4 @@ description = "GTK Syntax Highlighting"
 files = ["libgtksourceview*"]
 
 [files.resources]
-ro = ["/usr/share/gtksourceview-5/", "/usr/share/gtksourceview-4/"]
+ro = ["/usr/share/gtksourceview-4/", "/usr/share/gtksourceview-5/"]

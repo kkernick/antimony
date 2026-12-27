@@ -1,4 +1,4 @@
-features = ["daemon", "electron", "rust-devel", "vaapi", "bin"]
+features = ["bin", "daemon", "electron", "rust-devel", "vaapi"]
 
 [home]
 policy = "Enabled"

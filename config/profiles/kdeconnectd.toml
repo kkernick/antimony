@@ -1,9 +1,9 @@
 id = "org.kde.kdeconnect.daemon"
-features = ["lan", "kf6"]
+features = ["kf6", "lan"]
 
 [home]
 policy = "Enabled"
 
 [ipc]
 portals = ["Notifications"]
-owns = ["org.kde.kdeconnect.*", "org.kde.kdeconnect"]
+owns = ["org.kde.kdeconnect", "org.kde.kdeconnect.*"]

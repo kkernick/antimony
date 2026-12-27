@@ -1,13 +1,27 @@
 use crate::{
     cli,
-    shared::{Map, Set, extend_option},
+    shared::{Map, SortVec, extend_option, extend_sortvec},
 };
+use bitcode::{Decode, Encode};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// How a file should be exposed in the sandbox.
-#[derive(Hash, Default, Eq, Deserialize, Serialize, PartialEq, Clone, Copy, ValueEnum, Debug)]
+#[derive(
+    Hash,
+    Default,
+    Eq,
+    Deserialize,
+    Serialize,
+    PartialEq,
+    Clone,
+    Copy,
+    ValueEnum,
+    Debug,
+    Decode,
+    Encode,
+)]
 #[serde(deny_unknown_fields)]
 pub enum FileMode {
     /// Only allow reads
@@ -81,10 +95,10 @@ pub static FILE_MODES: [FileMode; 4] = [
 ];
 
 /// For each file mode, we have a list of files.
-pub type FileList = Map<FileMode, Set<String>>;
+pub type FileList = Map<FileMode, SortVec<String>>;
 
 /// Files, RO/RW, and Modes.
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug)]
+#[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Files {
     /// The default mode for files passed through the command line. If no passthrough
@@ -93,7 +107,7 @@ pub struct Files {
     pub passthrough: Option<FileMode>,
 
     /// A list of paths in the sandbox to mount as TMPFS.
-    pub temp: Option<Vec<String>>,
+    pub temp: Option<SortVec<String>>,
 
     /// User files assume a root of /home/antimony unless absolute.
     pub user: Option<FileList>,
@@ -122,7 +136,7 @@ pub struct Files {
     /// a temporary upper dir. This gives the appearance of being writable, but any
     /// changes made will be discarded when the sandbox closes and will not persist
     /// on the host.
-    pub overlays: Option<Set<String>>,
+    pub overlays: Option<SortVec<String>>,
 
     /// A map of filesystem paths within the sandbox to Landlock permissions that are required.
     pub permissions: Option<Map<String, FileMode>>,
@@ -135,14 +149,14 @@ impl Files {
         }
 
         #[allow(clippy::items_after_statements)]
-        type FileMap = Map<FileMode, Set<String>>;
+        type FileMap = Map<FileMode, SortVec<String>>;
         let file_map = |lhs: &mut Option<FileMap>, rhs: Option<FileMap>| {
             if let Some(mut rhs) = rhs {
                 match lhs {
                     Some(lhs) => {
                         for mode in FILE_MODES {
                             if let Some(map) = rhs.remove(&mode) {
-                                lhs.entry(mode).or_default().extend(map);
+                                lhs.entry(mode).or_default().merge(map);
                             }
                         }
                     }
@@ -169,10 +183,11 @@ impl Files {
             }
         }
 
-        extend_option(&mut self.temp, files.temp);
+        extend_sortvec(&mut self.temp, files.temp);
+        extend_sortvec(&mut self.overlays, files.overlays);
+
         extend_option(&mut self.links, files.links);
         extend_option(&mut self.permissions, files.permissions);
-        extend_option(&mut self.overlays, files.overlays);
     }
 
     /// Construct a file set from the command line.
@@ -205,9 +220,9 @@ impl Files {
             }
         }
 
-        if let Some(mut temp) = args.temp.take() {
+        if let Some(temp) = args.temp.take() {
             let files = files.get_or_insert_default();
-            files.temp.get_or_insert_default().append(&mut temp);
+            files.temp.get_or_insert_default().merge(temp.into());
         }
 
         if let Some(link) = args.links.take() {
@@ -224,7 +239,7 @@ impl Files {
                 .get_or_insert_default()
                 .overlays
                 .get_or_insert_default()
-                .extend(overlays);
+                .merge(overlays.into());
         }
 
         files

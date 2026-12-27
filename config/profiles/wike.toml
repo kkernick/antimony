@@ -1,5 +1,5 @@
 id = "com.github.hugolabe.Wike"
-features = ["libadwaita", "python", "webkit", "https", "dns"]
+features = ["dns", "https", "libadwaita", "python", "webkit"]
 devices = ["/dev/udmabuf"]
 
 [home]

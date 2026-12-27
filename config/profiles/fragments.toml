@@ -6,4 +6,4 @@ binaries = ["transmission-daemon"]
 policy = "Enabled"
 
 [ipc]
-portals = ["FileChooser", "Documents"]
+portals = ["Documents", "FileChooser"]

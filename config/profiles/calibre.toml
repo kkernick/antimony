@@ -1,6 +1,6 @@
 id = "calibre-gui"
-features = ["python", "kf6"]
-binaries = ["fetch-ebook-metadata", "markdown-calibre", "ebook-*", "calibredb", "calibre-*", "pdftohtml", "web2disk", "lrf*"]
+features = ["kf6", "python"]
+binaries = ["calibre-*", "calibredb", "ebook-*", "fetch-ebook-metadata", "lrf*", "markdown-calibre", "pdftohtml", "web2disk"]
 
 [home]
 policy = "Enabled"
