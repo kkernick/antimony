@@ -4,7 +4,7 @@ features = ["dns", "freerdp", "kf6"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [ipc.network]

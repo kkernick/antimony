@@ -5,8 +5,10 @@ policy = "Enabled"
 
 [ipc]
 system_bus = true
-owns = ["org.virt-manager.virt-manager"]
 sockets = ["/var/run/libvirt"]
+
+[ipc.dbus]
+owns = ["org.virt-manager.virt-manager"]
 
 [files.platform]
 ro = ["/sys", "/usr/share/hwdata", "/usr/share/misc", "/usr/share/osinfo", "/var/run/libvirt"]

@@ -4,5 +4,5 @@ conditional = "command -v /usr/bin/kde-inhibit"
 binaries = ["kde-inhibit"]
 sandbox_args = ["kde-inhibit", "--power"]
 
-[ipc]
+[ipc.dbus]
 talks = ["org.freedesktop.PowerManagement.*"]

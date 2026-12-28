@@ -4,6 +4,6 @@ features = ["kf6", "lan"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Notifications"]
 owns = ["org.kde.kdeconnect", "org.kde.kdeconnect.*"]

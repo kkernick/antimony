@@ -1,11 +1,5 @@
 //! Note the bulk of SECCOMP logic is in shared. This just attaches the Filter to a process.
 
-use std::{
-    path::Path,
-    sync::{Arc, atomic::AtomicBool},
-    thread::{self, JoinHandle},
-};
-
 use crate::{
     shared::{
         env::{DATA_HOME, SESSION_BUS},
@@ -19,6 +13,11 @@ use crate::{
 use anyhow::Result;
 use nix::unistd::pipe;
 use spawn::Spawner;
+use std::{
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+    thread::{self, JoinHandle},
+};
 use temp::Temp;
 
 /// Install a filter onto a handle.
@@ -126,8 +125,8 @@ pub fn install_filter(
     Ok(())
 }
 
-// Install the filter, if we need it. Returns the packet-reader's termination
-// flag, or None if no reader was spawned.
+/// Install the filter, if we need it. Returns the packet-reader's termination
+/// flag, or None if no reader was spawned.
 pub fn setup(args: &mut super::Args) -> Result<()> {
     let lockdown = args.profile.lockdown.unwrap_or(false);
 

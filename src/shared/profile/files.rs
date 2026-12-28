@@ -1,9 +1,13 @@
 use crate::{
     cli,
-    shared::{Map, SortVec, extend_option, extend_sortvec},
+    shared::{
+        Map, SortVec, extend_option, extend_sortvec,
+        landlock::{RO, RW, RX, WX},
+    },
 };
 use bitcode::{Decode, Encode};
 use clap::ValueEnum;
+use landlock::ruleset::Filesystem;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -72,6 +76,17 @@ impl FileMode {
             Self::ReadWrite => "666",
             Self::Executable => "555",
             Self::ExecWrite => "777",
+        }
+    }
+
+    /// Get the default permission set of the mode.
+    #[must_use]
+    pub fn permission(&self) -> Filesystem {
+        match self {
+            Self::ReadOnly => *RO,
+            Self::ReadWrite => *RW,
+            Self::Executable => *RX,
+            Self::ExecWrite => *WX,
         }
     }
 }

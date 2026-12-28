@@ -12,7 +12,6 @@ pub mod profile;
 pub mod seccomp;
 pub mod sortvec;
 pub mod store;
-pub mod stream;
 pub mod which;
 
 use crate::shared::{

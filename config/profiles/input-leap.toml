@@ -5,7 +5,7 @@ binaries = ["input-leapc", "input-leaps"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["RemoteDesktop", "InputCapture"]
 
 [libraries]

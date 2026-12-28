@@ -18,7 +18,7 @@ use landlock::ruleset::{Filesystem, Flag, NamespaceType, Network, Scope};
 use seccomp::syscall::Syscall;
 use similar::{Algorithm, TextDiff};
 
-#[derive(clap::Args, Default)]
+#[derive(clap::Args)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Args {
     /// The object to display information on. Default to everything.

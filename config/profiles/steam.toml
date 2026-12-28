@@ -12,6 +12,8 @@ policy = "Disabled"
 
 [ipc]
 no_flatpak = true
+
+[ipc.dbus]
 owns = ["com.steampowered.*"]
 
 [files.platform]

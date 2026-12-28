@@ -6,7 +6,7 @@ binaries = ["git"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [files.user]

@@ -4,5 +4,5 @@ features = ["dns", "https", "kf6-qml", "qt6-plugins"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["ProxyResolver"]

@@ -1,7 +1,7 @@
 id = "com.mattjakeman.ExtensionManager"
 features = ["dns", "gio", "https", "libadwaita"]
 
-[ipc]
+[ipc.dbus]
 portals = ["Documents"]
 talks = ["org.gnome.Shell.Extensions"]
 calls = ["org.gnome.Shell.Extensions=org.gnome.Shell.Extensions.*@/org/gnome/Shell/Extensions"]

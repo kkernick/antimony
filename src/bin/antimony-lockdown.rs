@@ -3,7 +3,6 @@
 //! so Antimony needs to transition from $USER/antimony to lockdown/antimony.
 //! This is achieved by having a setuid owned by the lockdown that does nothing
 //! but ingest a bubblewrap command and execute.
-#![allow(unused_crate_dependencies)]
 
 use antimony::shared::{create_path, which::AntimonyWhich};
 use anyhow::{Result, anyhow};
@@ -21,7 +20,6 @@ use user::{USER, as_effective};
 
 fn main() -> Result<()> {
     let self_path = PathBuf::from("/usr/share/antimony/utilities/antimony-lockdown");
-
     let real = USER.real.as_raw();
     let effective = USER.effective.as_raw();
 
@@ -71,8 +69,6 @@ fn main() -> Result<()> {
         .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) })
         .collect();
 
-    // Launch
     handle.fds(fds).spawn()?.wait()?;
-
     Ok(())
 }

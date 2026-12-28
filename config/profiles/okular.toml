@@ -4,7 +4,7 @@ features = ["kf6-kio", "kf6-kwindowsystem", "kf6-parts", "kf6-purpose", "qt6-mul
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

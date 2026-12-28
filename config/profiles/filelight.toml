@@ -4,5 +4,5 @@ features = ["kf6-kio", "kf6-qml"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

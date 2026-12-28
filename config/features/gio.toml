@@ -6,5 +6,5 @@ requires = ["gnutls"]
 files = ["libproxy*"]
 directories = ["gio"]
 
-[ipc]
+[ipc.dbus]
 portals = ["ProxyResolver", "NetworkMonitor"]

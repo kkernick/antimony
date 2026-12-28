@@ -8,8 +8,7 @@ use antimony::shared::{
     self, Map, Set, create_parent,
     network::{NetworkCall, RESOLVERS, host_allowed, learn_hostname, rdns},
     profile::seccomp::Policy,
-    seccomp::{SeccompPolicy, get_num, send_packet},
-    stream::receive_fd,
+    seccomp::{SeccompPolicy, get_num, receive_fd, send_packet},
 };
 use anyhow::{Result, anyhow, bail};
 use clap::{Parser, ValueHint};
@@ -50,55 +49,69 @@ use std::{
 };
 
 /// The `prctl` syscall number
-#[allow(clippy::unwrap_used, reason = "We need the PRCTL syscall.")]
+#[allow(clippy::unwrap_used)]
 static PRCTL: LazyLock<i32> = LazyLock::new(|| get_num("prctl").unwrap());
 
 /// The `seccomp` syscall number
-#[allow(
-    clippy::unwrap_used,
-    reason = "If you don't have SECCOMP you can't use the monitor."
-)]
+#[allow(clippy::unwrap_used)]
 static SECCOMP: LazyLock<i32> = LazyLock::new(|| get_num("seccomp").unwrap());
 
 /// The `fchmod` syscall number
-#[allow(clippy::unwrap_used, reason = "We need the FCHMOD syscall.")]
+#[allow(clippy::unwrap_used)]
 static FCHMOD: LazyLock<i32> = LazyLock::new(|| get_num("fchmod").unwrap());
 
-#[derive(Parser, Default)]
-#[command(name = "Antimony-Monitor")]
-#[command(version)]
-#[command(about = "A SECCOMP-Notify application")]
+#[derive(Parser)]
+#[command(
+    name = "monitor",
+    version,
+    about = "A SECCOMP-Notify application",
+    infer_long_args = true
+)]
 pub struct Cli {
     /// The instance path of the Antimony Profile
-    #[arg(short, long, value_hint = ValueHint::DirPath)]
+    #[arg(short, long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub instance: String,
 
     /// The profile name
-    #[arg(short, long, value_hint = ValueHint::CommandName)]
+    #[arg(short, long, value_name = "PROFILE", value_hint = ValueHint::CommandName)]
     pub profile: String,
 
     /// What policy we're working under.
     /// In Permissive Mode, all syscalls are saved immediately.
     /// In Notify Mode, the `notify` crate is used to prompt the user.
-    #[arg(short, long)]
+    #[arg(short, long, value_name = "POLICY")]
     pub mode: Option<Policy>,
 
     /// Whether to spawn an auditor thread.
-    #[arg(short, long, default_value_t = false)]
+    #[arg(long, default_value_t = false)]
     pub audit: bool,
 
     /// Monitor and notify for network requests.
-    #[arg(short, long)]
+    #[arg(short, long, value_name = "POLICY")]
     pub network: Option<Policy>,
 
-    #[arg(long, alias = "allow-url", value_delimiter = ' ', num_args = 1..)]
+    #[arg(
+        short,
+        long,
+        visible_alias = "allow-url",
+        value_name = "URL",
+        value_delimiter = ' ',
+        num_args = 1..
+    )]
     pub allow_urls: Option<Vec<String>>,
 
-    #[arg(long, alias = "deny-url", value_delimiter = ' ', num_args = 1..)]
+    #[arg(
+        short,
+        long,
+        visible_alias = "deny-url",
+        value_name = "URL",
+        value_delimiter = ' ',
+        num_args = 1..
+    )]
     pub deny_urls: Option<Vec<String>>,
 
     /// A FD to communicate with a privileged process capable of writing packets to the database.
-    #[arg(short, long)]
+    #[arg(long, value_name = "FD")]
     pub fd: i32,
 }
 
@@ -229,6 +242,7 @@ pub fn audit_reader(
 
 /// The verdict we send back on the notify fd for a network syscall.
 pub enum Verdict {
+    /// Save the call.
     Save,
 
     /// Execute the syscall
@@ -345,7 +359,6 @@ pub fn network_notify(
 /// If a notify pair cannot be created.
 #[allow(
     clippy::needless_pass_by_value,
-    clippy::cast_possible_wrap,
     clippy::cast_possible_truncation,
     clippy::invalid_upcast_comparisons,
     clippy::too_many_lines,
@@ -368,19 +381,10 @@ pub fn notify_reader(
     }
 
     let policy = SeccompPolicy::load(&name);
-
-    // Allowed syscalls
     let mut allow_calls = Map::<_, Set<_>>::default();
-
-    // Denied syscalls
     let mut deny_calls = Map::<_, Set<_>>::default();
-
-    // Connection FDs for tracking network calls.
     let mut fds = Map::<_, Set<_>>::default();
-
-    // Saved syscalls that don't need to be notified for again.
     let mut saved = Map::<String, Set<i32>>::default();
-
     let mut poll_fd = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
 
     while !term.load(Ordering::Relaxed) {
@@ -714,6 +718,19 @@ fn main() -> Result<()> {
         None
     };
 
+    let allowed: Set<_> = cli
+        .allow_urls
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let denied: Set<_> = cli
+        .deny_urls
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+
     // Loop and accept new FDs.
     while !term.load(Ordering::Relaxed) {
         match receive_fd(&listener) {
@@ -721,18 +738,8 @@ fn main() -> Result<()> {
                 println!("New connection established with {name}!");
                 let term_clone = Arc::clone(&term);
                 let db_clone = Arc::clone(&db_fd);
-                let allowed = cli
-                    .allow_urls
-                    .clone()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-                let denied = cli
-                    .deny_urls
-                    .clone()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
+                let allow_clone = allowed.clone();
+                let deny_clone = denied.clone();
                 thread::spawn(move || {
                     notify_reader(
                         term_clone,
@@ -740,8 +747,8 @@ fn main() -> Result<()> {
                         name,
                         cli.mode,
                         cli.network,
-                        allowed,
-                        denied,
+                        allow_clone,
+                        deny_clone,
                         db_clone,
                     )
                 });

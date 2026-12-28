@@ -1,5 +1,4 @@
 //! The main Antimony executable.
-#![allow(unused_crate_dependencies)]
 
 use antimony::{
     cli::{self, Command, run::as_symlink},

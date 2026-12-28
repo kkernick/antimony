@@ -4,6 +4,6 @@ features = ["dns", "https", "libadwaita", "libclapper", "mpris", "webkit", "xdg-
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Background", "FileChooser", "Inhibit"]
 owns = ["org.mpris.MediaPlayer2.Newsflash"]

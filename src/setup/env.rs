@@ -1,5 +1,3 @@
-#![allow(clippy::missing_docs_in_private_items)]
-
 use crate::{
     fab::{files::localize, localize_home},
     shared::{env::HOME, profile::files::FILE_MODES},

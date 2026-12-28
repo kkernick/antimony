@@ -1,5 +1,5 @@
 id = "io.github.fabrialberio.pinapp"
 features = ["applications", "libadwaita", "python"]
 
-[ipc]
+[ipc.dbus]
 portals = ["Documents"]

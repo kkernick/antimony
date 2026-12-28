@@ -411,19 +411,6 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             None => no_flatpak,
         };
 
-        let harden = ipc.harden.take();
-        p_ipc.harden = match p_ipc.harden {
-            Some(true) => {
-                if harden.is_some() {
-                    harden
-                } else {
-                    Some(true)
-                }
-            }
-            Some(false) => Some(false),
-            None => harden,
-        };
-
         if let Some(network) = ipc.network.take() {
             p_ipc.network.get_or_insert_default().merge(network);
         }
@@ -437,17 +424,19 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             })
         };
 
-        extend_sortvec(&mut p_ipc.portals, ipc.portals);
-        extend_sortvec(&mut p_ipc.calls, ipc.calls);
-        extend_sortvec(&mut p_ipc.sockets, ipc.sockets);
-        extend_sortvec(&mut p_ipc.sees, format_all(ipc.sees));
-        extend_sortvec(&mut p_ipc.talks, format_all(ipc.talks));
-        extend_sortvec(&mut p_ipc.owns, format_all(ipc.owns));
+        if let Some(dbus) = ipc.dbus.take() {
+            let p_dbus = p_ipc.dbus.get_or_insert_default();
+            extend_sortvec(&mut p_dbus.portals, dbus.portals);
+            extend_sortvec(&mut p_dbus.calls, dbus.calls);
+            extend_sortvec(&mut p_dbus.sees, format_all(dbus.sees));
+            extend_sortvec(&mut p_dbus.talks, format_all(dbus.talks));
+            extend_sortvec(&mut p_dbus.owns, format_all(dbus.owns));
+        }
 
-        if let Some(ports) = ipc.network {
-            let p_ports = p_ipc.network.get_or_insert_default();
-            extend_sortvec(&mut p_ports.bind, ports.bind);
-            extend_sortvec(&mut p_ports.connect, ports.connect);
+        if let Some(net) = ipc.network {
+            let p_net = p_ipc.network.get_or_insert_default();
+            extend_sortvec(&mut p_net.bind, net.bind);
+            extend_sortvec(&mut p_net.connect, net.connect);
         }
     }
 

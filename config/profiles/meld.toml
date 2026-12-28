@@ -1,5 +1,5 @@
 id = "org.gnome.Meld"
 features = ["gtk3", "gtksourceview", "python"]
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

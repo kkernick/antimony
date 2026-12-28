@@ -32,13 +32,16 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(name = "Antimony-Spawn")]
-#[command(version)]
-#[command(about = "An implementation of flatpak-spawn for Antimony")]
+#[command(
+    name = "spawn",
+    version,
+    about = "An implementation of flatpak-spawn for Antimony",
+    infer_long_args = true
+)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
     /// The command to run.
-    #[arg(value_hint = ValueHint::CommandName)]
+    #[arg(value_name = "COMMAND", value_hint = ValueHint::CommandName)]
     pub command: String,
 
     /// No-op
@@ -46,7 +49,7 @@ pub struct Cli {
     pub verbose: bool,
 
     /// FD's to forward to the child
-    #[arg(long)]
+    #[arg(long, value_name = "FD")]
     pub forward_fd: Option<Vec<i32>>,
 
     /// Clear the environment of the child
@@ -58,7 +61,7 @@ pub struct Cli {
     pub watch_bus: bool,
 
     /// Environment variables to pass to the child.
-    #[arg(long)]
+    #[arg(long, value_name = "VAR=VALUE")]
     pub env: Option<Vec<String>>,
 
     /// No-op. The children never have network access.
@@ -70,11 +73,11 @@ pub struct Cli {
     pub sandbox: bool,
 
     /// Files to pass `ReadWrite`
-    #[arg(long, value_hint = ValueHint::AnyPath)]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub sandbox_expose: Option<Vec<String>>,
 
     /// Files to pass `ReadOnly`
-    #[arg(long, value_hint = ValueHint::AnyPath)]
+    #[arg(long, value_name = "PATH", value_hint = ValueHint::AnyPath)]
     pub sandbox_expose_ro: Option<Vec<String>>,
 
     /// No-op.
@@ -82,7 +85,7 @@ pub struct Cli {
     pub host: bool,
 
     /// Directory to start the spawned command in.
-    #[arg(long, value_hint = ValueHint::DirPath)]
+    #[arg(long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub directory: Option<String>,
 
     /// Passthrough arguments.
@@ -91,18 +94,14 @@ pub struct Cli {
 }
 
 fn main() -> Result<()> {
-    // Try and init the logger
     let _ = notify::init();
+    let cli = Cli::parse();
 
     // If we're running within Antimony itself
     if env::var("USER").is_err() {
         unsafe { env::set_var("USER", "antimony") };
     }
 
-    rayon::ThreadPoolBuilder::new().build_global()?;
-    let cli = Cli::parse();
-
-    // Change the current directory.
     if let Some(directory) = cli.directory {
         chdir(Path::new(&directory))?;
     }

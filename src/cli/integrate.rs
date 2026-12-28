@@ -26,7 +26,7 @@ use std::{
 use user::{Mode, USER, UserScope};
 
 #[allow(clippy::struct_excessive_bools)]
-#[derive(clap::Args, Default)]
+#[derive(clap::Args)]
 pub struct Args {
     /// The name of the profile
     #[arg(value_hint = ValueHint::CommandName)]
@@ -77,7 +77,7 @@ pub struct Args {
     pub overwrite: bool,
 }
 
-#[derive(Default, ValueEnum, Copy, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Eq, PartialEq, ValueEnum)]
 pub enum ConfigMode {
     ///Integrate each configuration as a separate desktop action
     /// within the main Desktop File.
@@ -113,6 +113,7 @@ impl Args {
 }
 
 /// Undo integration.
+///
 /// ## Errors
 /// If antimony is improperly set up, or if it has inadequate permission to remove the files.
 pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
@@ -197,7 +198,6 @@ fn fix_exec(name: &str, local: &str, line: &mut String, config: Option<&str>, cm
     let args = line
         .find(' ')
         .map_or(" ", |index| &line[index.checked_add(1).unwrap_or(index)..]);
-
     match config {
         Some(config) => {
             *line = String::from(
@@ -208,7 +208,6 @@ fn fix_exec(name: &str, local: &str, line: &mut String, config: Option<&str>, cm
                 .trim(),
             );
         }
-
         None => {
             *line = String::from(format!("{name}={local} {args}").trim());
         }
@@ -531,7 +530,8 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
             }
             let mut after = format!("After=run-user-{}.mount\n", USER.real);
             if let Some(ipc) = &profile.ipc
-                && let Some(portals) = &ipc.portals
+                && let Some(dbus) = &ipc.dbus
+                && let Some(portals) = &dbus.portals
                 && [Documents, FileChooser]
                     .iter()
                     .any(|portal| portals.contains(portal))

@@ -5,7 +5,7 @@ features = ["daemon", "gtk3", "qt6"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [files]

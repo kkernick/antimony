@@ -1,5 +1,5 @@
 id = "org.gnome.Papers"
 features = ["libadwaita"]
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser", "Inhibit"]

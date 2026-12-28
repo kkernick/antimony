@@ -4,5 +4,5 @@ features = ["kf6", "mpris", "pipewire", "qt6-multimedia", "qt6-sql", "sdl"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser", "Realtime"]

@@ -3,7 +3,6 @@
 //!
 //! You can also use it standalone (Quite useful if you're running into issues with
 //! antimony itself) via `strace -ffYy program | antimony-tracer`
-#![allow(unused_crate_dependencies)]
 
 use antimony::{
     fab::resolve,
@@ -16,6 +15,7 @@ use antimony::{
         store::{Object, SYSTEM_STORE, USER_STORE},
     },
 };
+use anyhow::Result;
 use console::style;
 use rayon::prelude::*;
 use signal_hook::{consts, flag};
@@ -31,7 +31,7 @@ use std::{
 };
 
 #[allow(clippy::too_many_lines)]
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<()> {
     let term = Arc::new(AtomicBool::new(false));
     flag::register(consts::SIGINT, Arc::clone(&term))?;
     flag::register(consts::SIGTERM, Arc::clone(&term))?;
@@ -203,6 +203,24 @@ fn main() -> anyhow::Result<()> {
                     }
 
                     if let Some(files) = &feature.files {
+                        for map in [
+                            &files.user,
+                            &files.platform,
+                            &files.resources,
+                            &files.runtime,
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            for (mode, entry) in map {
+                                for d_name in entry {
+                                    if matches(mode, d_name, &file).is_some() {
+                                        break 'feature_loop;
+                                    }
+                                }
+                            }
+                        }
+
                         if let Some(direct) = &files.direct {
                             for (mode, entry) in direct {
                                 for d_name in entry.keys() {
@@ -213,35 +231,6 @@ fn main() -> anyhow::Result<()> {
                             }
                         }
 
-                        if let Some(user) = &files.user {
-                            for (mode, entry) in user {
-                                for d_name in entry {
-                                    if matches(mode, d_name, &file).is_some() {
-                                        break 'feature_loop;
-                                    }
-                                }
-                            }
-                        }
-
-                        if let Some(system) = &files.platform {
-                            for (mode, entry) in system {
-                                for d_name in entry {
-                                    if matches(mode, d_name, &file).is_some() {
-                                        break 'feature_loop;
-                                    }
-                                }
-                            }
-                        }
-
-                        if let Some(system) = &files.resources {
-                            for (mode, entry) in system {
-                                for d_name in entry {
-                                    if matches(mode, d_name, &file).is_some() {
-                                        break 'feature_loop;
-                                    }
-                                }
-                            }
-                        }
                         if let Some(overlays) = &files.overlays {
                             for d_name in overlays {
                                 if matches(&FileMode::ReadOnly, d_name, &file).is_some() {
@@ -250,13 +239,20 @@ fn main() -> anyhow::Result<()> {
                             }
                         }
                     }
-                    if let Some(binaries) = &feature.binaries {
-                        for d_name in binaries {
-                            if matches(&FileMode::Executable, d_name, &file).is_some() {
-                                break 'feature_loop;
+
+                    for (set, mode) in [
+                        (&feature.binaries, FileMode::Executable),
+                        (&feature.devices, FileMode::ReadWrite),
+                    ] {
+                        if let Some(binaries) = set {
+                            for d_name in binaries {
+                                if matches(&mode, d_name, &file).is_some() {
+                                    break 'feature_loop;
+                                }
                             }
                         }
                     }
+
                     if let Some(libraries) = &feature.libraries {
                         if let Some(files) = &libraries.files {
                             for d_name in files {
@@ -271,14 +267,6 @@ fn main() -> anyhow::Result<()> {
                                 if matches(&FileMode::Executable, d_name, &file).is_some() {
                                     break 'feature_loop;
                                 }
-                            }
-                        }
-                    }
-
-                    if let Some(devices) = &feature.devices {
-                        for d_name in devices {
-                            if matches(&FileMode::ReadWrite, d_name, &file).is_some() {
-                                break 'feature_loop;
                             }
                         }
                     }

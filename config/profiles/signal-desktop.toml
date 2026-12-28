@@ -4,5 +4,5 @@ features = ["dns", "electron", "https", "locale", "pipewire", "tray"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Camera", "ScreenCast"]

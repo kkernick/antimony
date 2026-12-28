@@ -4,5 +4,5 @@ features = ["kf6", "network"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

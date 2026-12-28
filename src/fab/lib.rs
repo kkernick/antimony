@@ -6,18 +6,18 @@
 //! or /usr/share/application), and it needs to determine which files should be placed in the SOF, and what to do with their dependencies.
 //! It relies on LDD to determine ELF dependencies (i.e. .so files), and Find to scour directories. Everything is aggressively cached, and
 //! even more aggressively parallelized.
-#![allow(clippy::missing_errors_doc)]
 
-use crate::shared::sortvec::SortVec;
-use crate::shared::store::{CACHE_STORE, Object};
-use crate::shared::{StaticHash, create_parent, create_path, utility};
 use crate::{
     fab::{find_folders, get_libraries, in_lib, localize_home},
     shared::{
-        ThreadSet,
+        StaticHash, ThreadSet,
         config::CONFIG_FILE,
+        create_parent, create_path,
         env::{AT_HOME, CACHE_DIR, HOME},
         find::{self, WildcardFilter},
+        sortvec::SortVec,
+        store::{CACHE_STORE, Object},
+        utility,
     },
     timer,
 };
@@ -284,17 +284,6 @@ fn resolve_wildcards(
     resolved.into_iter()
 }
 
-#[inline]
-pub fn cache_dir() -> PathBuf {
-    CACHE_DIR.join(".lib")
-}
-
-#[inline]
-#[must_use]
-pub fn sof_dir(sys_dir: &Path) -> PathBuf {
-    sys_dir.join("sof")
-}
-
 /// Generate the libraries for a program.
 #[allow(clippy::too_many_lines)]
 pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
@@ -419,10 +408,10 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             }
         }
 
-        let sof = sof_dir(info.sys_dir);
+        let sof = info.sys_dir.join("sof");
         let cache = timer!("::setup", {
             as_effective!(Result<PathBuf>, {
-                let cache = cache_dir();
+                let cache = CACHE_DIR.join(".lib");
                 create_path(cache.as_path())?;
                 create_path(sof.as_path())?;
 

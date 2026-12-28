@@ -11,10 +11,14 @@ pub mod run;
 
 use clap::{Parser, Subcommand};
 
-#[derive(Parser, Default)]
-#[command(name = "antimony")]
-#[command(version)]
-#[command(about = "Sandbox Applications")]
+#[derive(Parser)]
+#[command(
+    name = "antimony",
+    version,
+    about = "Sandbox Applications",
+    infer_subcommands = true,
+    infer_long_args = true
+)]
 #[command(before_help = r#"⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣰⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣴⠟⠹⣧⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⣷⣦⣄⣠⣿⠃⢠⣄⠈⢻⣆⣠⣴⡞⡆⠀⠀⠀⠀⠀⠀⠀
@@ -28,8 +32,6 @@ use clap::{Parser, Subcommand};
 ⠀⠀⠀⠸⠿⠷⠒⣦⣤⣴⣶⢿⣿⡀⠀⠀⠀⣽⡿⢷⣦⠤⢤⡖⠶⠿⠧⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠛⢿⣦⣴⡾⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⠟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"#)]
-#[command(infer_subcommands = true)]
-#[command(infer_long_args = true)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,

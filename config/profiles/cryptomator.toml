@@ -7,7 +7,7 @@ binaries = ["sh"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

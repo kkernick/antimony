@@ -24,7 +24,7 @@ One of Antimony's most powerful means of system integration is by permitting acc
 1. A Desktop Environment that exposes various functions, such as a File Chooser or access to the Camera, through a standardized DBus Interface. Almost every popular DE supports this to various degrees.
 2. A mediating proxy that only permits a certain subset of DBus communications to be allowed from the sandbox to host.
 
-Antimony uses the same technology as Flatpak with the `xdg-dbus-proxy`, and it is automatically launched if you specify *any* DBus permissions in the `[ipc]` field (Or any other feature does), specifically the `portals`, `sees`, `talks`, `owns`, and `calls` field. Usually, you'll only need to configure the `portals` field with the various Portals your application needs. Portals are much preferred over mounting large swaths of the host filesystem for resources like `/dev` for your webcam, or `/home` for your files. Instead, you can use the `Camera` or `ScreenCast` portal to permit access to your webcam or screen, and `FileChooser` to permit access to a single file as-needed, rather than your entire home folder just in case you happen to need a certain file within it. 
+Antimony uses the same technology as Flatpak with the `xdg-dbus-proxy`, and it is automatically launched if you specify *any* DBus permissions in the `[ipc.dbus]` field (Or any other feature does), specifically the `portals`, `sees`, `talks`, `owns`, and `calls` field. Usually, you'll only need to configure the `portals` field with the various Portals your application needs. Portals are much preferred over mounting large swaths of the host filesystem for resources like `/dev` for your webcam, or `/home` for your files. Instead, you can use the `Camera` or `ScreenCast` portal to permit access to your webcam or screen, and `FileChooser` to permit access to a single file as-needed, rather than your entire home folder just in case you happen to need a certain file within it. 
 
 Antimony spawns the proxy in its own isolated sandbox with access to the user bus on your host. You can further restrict the proxy's sandbox with the `ipc.harden` boolean, which enables SOF, SECCOMP, and Landlock to the sandbox. For most purposes this is unnecessary, but is a useful defense-in-depth tool if you can accept the performance cost.
 
@@ -72,8 +72,9 @@ Similarly, you can specify *additional* paths for socket binding/creation (Thoug
 ```toml
 [ipc]
 system_bus = true
-owns = ["org.virt-manager.virt-manager"]
 sockets = ["/var/run/libvirt"]
+dbus.owns = ["org.virt-manager.virt-manager"]
+
 ```
 
 The paths in `sockets` must be *directories*, not *files*, as Landlock applies filesystem rules on the former.
@@ -139,7 +140,3 @@ For Wayland, Antimony can further enhance sandbox isolation with the `security-c
 
 >[!warning]
 >The `ipc.wayland` flag *only* adds the socket and environment variable needed for applications to find it. It does not provide wayland libraries or other environment variables that a program may need. Use the `wayland` feature to toggle this flag and add the necessary resources.
-
-
-
-

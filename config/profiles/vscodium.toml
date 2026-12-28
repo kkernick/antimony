@@ -3,7 +3,7 @@ features = ["bin", "daemon", "electron", "rust-devel", "vaapi"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [files]

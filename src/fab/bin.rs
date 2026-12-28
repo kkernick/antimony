@@ -33,7 +33,7 @@ use std::{
 use temp::Temp;
 
 /// System folders for binaries.
-pub static BINARY_ROOTS: LazyLock<SortVec<String>> = LazyLock::new(|| {
+pub static BINARY_ROOTS: LazyLock<Set<String>> = LazyLock::new(|| {
     [
         "/usr/bin/",
         "/bin/",
@@ -42,8 +42,17 @@ pub static BINARY_ROOTS: LazyLock<SortVec<String>> = LazyLock::new(|| {
         "/usr/libexec/",
     ]
     .into_iter()
-    .filter(|r| Path::new(r).exists())
-    .map(String::from)
+    .filter_map(|r| {
+        let path = Path::new(r);
+        if path.exists() {
+            fs::read_link(path).map_or_else(
+                |_| Some(r.to_owned()),
+                |link| Some(link.to_string_lossy().into_owned()),
+            )
+        } else {
+            None
+        }
+    })
     .collect()
 });
 

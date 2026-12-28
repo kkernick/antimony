@@ -1,5 +1,4 @@
 //! Enforces policies; reaps children.
-#![allow(unused_crate_dependencies)]
 
 use antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
 use anyhow::{Result, bail};
@@ -19,21 +18,24 @@ use std::{
     process::{self, exit},
 };
 
-#[derive(Parser, Default)]
-#[command(name = "Reaper")]
-#[command(version)]
-#[command(about = "Enforces policies; reaps children")]
+#[derive(Parser)]
+#[command(
+    name = "reaper",
+    version,
+    about = "Enforces policies; reaps children",
+    infer_long_args = true
+)]
 pub struct Cli {
     /// The command to run.
-    #[arg(value_hint = ValueHint::CommandName)]
+    #[arg(value_name = "COMMAND", value_hint = ValueHint::CommandName)]
     pub command: String,
 
     /// The path to the policy document.
-    #[arg(short, long, value_hint = ValueHint::FilePath, env = "LANDLOCK_POLICY")]
+    #[arg(short, long, value_name = "POLICY", value_hint = ValueHint::FilePath, env = "LANDLOCK_POLICY")]
     pub policy: Option<String>,
 
     /// The path to the filter rules.
-    #[arg(short, long, value_hint = ValueHint::FilePath, env = "SECCOMP_FILTER")]
+    #[arg(short, long, value_name = "FILTER", value_hint = ValueHint::FilePath, env = "SECCOMP_FILTER")]
     pub filter: Option<String>,
 
     /// Passthrough arguments.
@@ -81,16 +83,12 @@ fn main() -> Result<()> {
         for sig in signals.wait() {
             match sig {
                 signal::SIGCHLD => {
-                    // Reap everything that has exited; we only care about
-                    // the exit status of the command we spawned.
                     done = reap(child, &mut code)?;
                     if done {
                         break;
                     }
                 }
                 sig => {
-                    // Forward termination signals to the command so it can
-                    // shut down cleanly; the reap loop will observe its exit.
                     if let Some(pid) = child {
                         let _ = kill(pid, Signal::try_from(sig)?);
                     }

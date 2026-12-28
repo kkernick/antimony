@@ -5,7 +5,7 @@ features = ["os-release", "qt5"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [files]

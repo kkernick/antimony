@@ -5,5 +5,5 @@ binaries = ["transmission-daemon"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Documents", "FileChooser"]

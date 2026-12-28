@@ -36,10 +36,6 @@ pub struct Args {
     /// then be run sandboxed, to which all aspects of the profile can be
     /// configured via the command line. You can also provide a path (relative
     /// or absolute)
-    ///
-    /// This allows you to run any application in Antimony, without needing
-    /// to make a profile for it (Although it's strongly recommended to
-    /// create a profile for integration and repeated use).
     #[arg(value_hint = ValueHint::CommandName)]
     pub name: String,
 
@@ -177,10 +173,6 @@ pub struct Args {
     /// Provide a security-context-mediated wayland socket.
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub wayland: Option<bool>,
-
-    /// Harden the proxy sandbox.
-    #[arg(long, env = "AT_HARDEN_IPC", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
-    pub harden_ipc: Option<bool>,
 
     /// Use SECCOMP to monitor the network
     #[arg(long)]
@@ -375,10 +367,9 @@ pub fn wait_for_doc() {
 /// If the profile cannot be run
 #[allow(
     clippy::missing_panics_doc,
-    reason = "This function never actually panics"
+    clippy::too_many_lines,
+    clippy::unwrap_used
 )]
-#[allow(clippy::too_many_lines)]
-#[allow(clippy::unwrap_used)]
 pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
     // Add landlock
     if let Some(policy) = &info.policy {
@@ -452,7 +443,8 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
         Ok(())
     } else {
         if let Some(ipc) = &info.profile.ipc
-            && let Some(portals) = &ipc.portals
+            && let Some(dbus) = &ipc.dbus
+            && let Some(portals) = &dbus.portals
             && [FileChooser, Documents]
                 .iter()
                 .any(|portal| portals.contains(portal))

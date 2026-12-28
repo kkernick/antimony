@@ -4,5 +4,5 @@ features = ["libadwaita"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Documents", "FileChooser"]

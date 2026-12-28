@@ -72,7 +72,7 @@ name = "chromium"
 policy = "Enabled"  
 lock = true  
   
-[ipc]  
+[ipc.dbus]  
 portals = ["Camera", "FileChooser", "ScreenCast"]  
   
 [configuration.clean]  
@@ -95,7 +95,7 @@ namespaces = ["User", "Net"]
 policy = "Enabled"
 lock = true
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser", "Settings", "OpenURI"]
 talk = ["org.a11y.Bus", "org.freedesktop.PowerManagement.*"]
 own = ["org.mpris.MediaPlayer2.chromium.*"]

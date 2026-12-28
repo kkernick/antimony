@@ -5,7 +5,7 @@ features = ["lan", "qt6", "tray"]
 name = "deskflow"
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["RemoteDesktop", "InputCapture"]
 
 [configuration.server]

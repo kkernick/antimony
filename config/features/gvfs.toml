@@ -4,5 +4,5 @@ description = "Gnome's Virtual File System for Network Shares"
 [libraries]
 directories = ["gvfs"]
 
-[ipc]
+[ipc.dbus]
 talks = ["org.gtk.vfs.*"]

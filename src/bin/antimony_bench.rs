@@ -10,14 +10,17 @@
 //! to fix incompatibility in older versions (Note all benchmarks will fail, and
 //! hyperfine will use `--ignore-failure`. This failure, however, occurs right on
 //! sandbox init--so it isn't a premature exit per-say)
-#![allow(unused_crate_dependencies)]
 
 use antimony::{
     fab::lib::mount_roots,
-    shared::{self, create_parent, env::HOME_PATH, seccomp::get_num, stream::receive_fd},
+    shared::{
+        self, create_parent,
+        env::HOME_PATH,
+        seccomp::{get_num, receive_fd},
+    },
 };
 use anyhow::{Result, anyhow};
-use clap::{Parser, Subcommand, ValueEnum, ValueHint};
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use nix::{
     errno::Errno,
     poll::{PollFd, PollFlags, PollTimeout, poll},
@@ -46,9 +49,12 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(name = "Antimony-Bench")]
-#[command(version)]
-#[command(about = "A Utility for Benchmarking Antimony, using Hyperfine")]
+#[command(
+    name = "bench",
+    version,
+    about = "A Utility for Benchmarking Antimony, using Hyperfine",
+    infer_long_args = true
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -66,7 +72,7 @@ pub enum Command {
     Monitor(MonitorArgs),
 }
 
-#[derive(Hash, PartialEq, Eq, Copy, Clone, ValueEnum)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum Benchmark {
     /// Run the profile with no cache
     Cold,
@@ -83,22 +89,22 @@ pub enum Benchmark {
     Refresh,
 }
 
-#[derive(clap::Args)]
+#[derive(Args)]
 pub struct SetupArgs {
     /// The profiles to benchmark. Defaults to integrated profiles.
-    #[arg(value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
+    #[arg(value_name = "PROFILES", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
     pub profiles: Vec<String>,
 
     /// Checkout a specific state of the git tree, such as tags/1.0.0, or a commit ID.
-    #[arg(long)]
+    #[arg(long, value_name = "REV")]
     pub checkout: Option<String>,
 
     /// A recipe to build antimony with, and benchmark that artifact.
-    #[arg(long)]
+    #[arg(long, value_name = "RECIPE")]
     pub recipe: String,
 
     /// Additional commands to pass to `antimony_builder`
-    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, value_name = "ARGS", value_delimiter = ' ', num_args = 1..)]
     pub builder_args: Option<Vec<String>>,
 
     /// Arguments to pass to the profile application.
@@ -109,30 +115,30 @@ pub struct SetupArgs {
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// The profiles to benchmark. Defaults to integrated profiles.
-    #[arg(value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
+    #[arg(value_name = "PROFILES", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
     pub profiles: Vec<String>,
 
     /// The maximum amount of times hyperfine should run the profile.
-    #[arg(long)]
+    #[arg(long, value_name = "RUNS")]
     pub runs: Option<u64>,
 
     /// Ensure at least this many runs are performed.
-    #[arg(long)]
+    #[arg(long, value_name = "RUNS")]
     pub min: Option<u64>,
 
     #[arg(long, default_value_t = false)]
     pub output: bool,
 
     /// What benchmarks to run. By default, all
-    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, value_name = "BENCHMARK", value_delimiter = ' ', num_args = 1..)]
     pub bench: Option<Vec<Benchmark>>,
 
     /// Additional commands to pass to antimony
-    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, value_name = "ARGS", value_delimiter = ' ', num_args = 1..)]
     pub antimony_args: Option<Vec<String>>,
 
     /// Additional commands to pass to hyperfine
-    #[arg(long, value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, value_name = "ARGS", value_delimiter = ' ', num_args = 1..)]
     pub hyperfine_args: Option<Vec<String>>,
 
     /// Manually delete the `CACHE_DIR`  instead of using `antimony refresh`
@@ -140,8 +146,9 @@ pub struct RunArgs {
     pub manual_refresh: bool,
 }
 
-#[derive(clap::Args)]
+#[derive(Args)]
 pub struct MonitorArgs {
+    #[arg(value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub instance: String,
 }
 

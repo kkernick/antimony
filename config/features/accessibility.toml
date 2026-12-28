@@ -1,7 +1,7 @@
 name = "accessibility"
 description = "Access to the Accesibility Bus"
 
-[ipc]
+[ipc.dbus]
 talks = ["org.a11y.Bus"]
 
 [files.platform]

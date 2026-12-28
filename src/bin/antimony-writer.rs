@@ -1,6 +1,5 @@
 //! A privilege helper for Antimony that can write hardlinks to the SOF with
 //! Protected Hardlinks enforced by the system.
-#![allow(unused_crate_dependencies)]
 
 use antimony::fab::lib::add_sof;
 use anyhow::{Result, anyhow};

@@ -1,6 +1,6 @@
 name = "tray"
 description = "Tray icons"
 
-[ipc]
+[ipc.dbus]
 talks = ["org.kde.StatusNotifierWatcher"]
 owns = ["org.freedesktop.*"]

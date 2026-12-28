@@ -4,7 +4,7 @@ features = ["cgroup", "kf6-kio", "kf6-kwindowsystem", "kf6-qml", "ksysguard", "n
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 talks = ["org.kde.ksystemstats", "org.kde.ksystemstats1.*"]
 owns = ["org.kde.plasma-systemmonitor"]
 

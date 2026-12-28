@@ -5,5 +5,5 @@ requires = ["qt6"]
 [libraries]
 files = ["qt6/QtWebEngineProcess"]
 
-[ipc]
+[ipc.dbus]
 portals = ["ProxyResolver", "NetworkMonitor"]

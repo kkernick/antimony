@@ -8,14 +8,12 @@
 //! ```
 //!
 //! Or whatever instance value you have.
-#![allow(unused_crate_dependencies)]
 
 use antimony::{
     fab::bin::in_bin,
     shared::{
         self, ThreadMap, create_path,
-        seccomp::{Notifier, get_num},
-        stream::receive_fd,
+        seccomp::{Notifier, get_num, receive_fd},
         utility,
         which::AntimonyWhich,
     },
@@ -47,10 +45,17 @@ use std::{
     },
 };
 
+/// The current process, to allow all syscalls coming from it.
+static SELF: LazyLock<PathBuf> =
+    LazyLock::new(|| fs::read_link("/proc/self/exe").expect("Failed to get self"));
+
 #[derive(Parser)]
-#[command(name = "Antimony Dumper")]
-#[command(version)]
-#[command(about = "Dump information about binaries")]
+#[command(
+    name = "dumper",
+    version,
+    about = "Dump information about binaries",
+    infer_long_args = true
+)]
 pub struct Cli {
     /// What to do
     #[command(subcommand)]
@@ -69,31 +74,28 @@ pub enum Command {
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// The path to the binary to monitor
-    #[arg(long, value_hint = ValueHint::CommandName)]
+    #[arg(short, long, value_name = "BINARY", value_hint = ValueHint::CommandName)]
     path: String,
 
     /// The instance path for localizing the socket. This can be any directory.
-    #[arg(long, value_hint = ValueHint::DirPath)]
+    #[arg(short, long, value_name = "DIR", value_hint = ValueHint::DirPath)]
     instance: String,
 
     /// Only collect from the specified syscall names.
-    #[arg(long)]
+    #[arg(short, long, value_name = "SYSCALL")]
     filter: Option<Vec<String>>,
 }
 
 #[derive(clap::Args)]
 pub struct AttachArgs {
     /// The path to the socket established by `run`.
+    #[arg(value_name = "SOCKET")]
     socket: String,
 
     /// Only collect from the specified syscall names.
-    #[arg(long)]
+    #[arg(long, value_name = "SYSCALL")]
     filter: Option<Vec<i32>>,
 }
-
-/// The current process, to allow all syscalls coming from it.
-static SELF: LazyLock<PathBuf> =
-    LazyLock::new(|| fs::read_link("/proc/self/exe").expect("Failed to get self"));
 
 /// Collect all paths from a syscall.
 /// This is a naive approach that simply checks each argument for a valid
@@ -134,11 +136,11 @@ pub fn collect_paths(pid: u32, args: &[u64; 6]) -> Result<Vec<String>> {
 ///
 /// ## Errors
 /// If a new pair cannot be made.
-#[allow(clippy::cast_possible_wrap, clippy::needless_pass_by_value)]
 #[allow(
+    clippy::cast_possible_wrap,
+    clippy::needless_pass_by_value,
     clippy::unwrap_used,
     clippy::missing_panics_doc,
-    clippy::significant_drop_tightening,
     reason = "Antimony expects basic syscalls to exist"
 )]
 pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
@@ -223,6 +225,7 @@ pub fn collection(args: AttachArgs) -> Result<()> {
 }
 
 /// Run the application under a monitor.
+///
 /// ## Errors
 /// If the path cannot be created, we cannot watch the temporary path, or SECCOMP Filter initializes fails.
 pub fn runner(args: RunArgs) -> Result<()> {
@@ -300,10 +303,7 @@ pub fn runner(args: RunArgs) -> Result<()> {
         .seccomp(filter)
         .spawn()?;
 
-    // Wait for the monitor to finish.
     monitor.wait()?;
-
-    // Terminate the child.
     handle.terminate()?;
     Ok(())
 }

@@ -1,5 +1,4 @@
 //! Generate shell completions and man pages for Antimony.
-#![allow(unused_crate_dependencies)]
 
 use antimony::{cli, shared::create_path};
 use clap::CommandFactory;

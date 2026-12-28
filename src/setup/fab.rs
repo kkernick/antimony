@@ -1,5 +1,4 @@
 //! Set up the fabricators.
-#![allow(clippy::missing_docs_in_private_items)]
 
 use crate::{
     fab::{self, FabInfo},
@@ -7,17 +6,11 @@ use crate::{
     timer,
 };
 use anyhow::Result;
-use std::path::{Path, PathBuf};
 use user::as_effective;
-
-#[inline]
-pub fn cmd_cache(sys_dir: &Path) -> PathBuf {
-    sys_dir.join(USER_NAME.as_str()).join("cmd.cache")
-}
 
 pub fn setup(args: &mut super::Args) -> Result<()> {
     // The fabricators are cached, but on disk.
-    let cmd_cache = cmd_cache(&args.sys_dir);
+    let cmd_cache = args.sys_dir.join(USER_NAME.as_str()).join("cmd.cache");
     if cmd_cache.exists() && args.handle.cache_read(&cmd_cache).is_ok() {
         return Ok(());
     }

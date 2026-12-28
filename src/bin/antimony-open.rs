@@ -2,7 +2,6 @@
 //!
 //! Why? Because parsing xdg-open is a pain, and overwhelms our script parser.
 //! The previous solution was adding a simplified xdg-open through a direct file.
-#![allow(unused_crate_dependencies)]
 
 use anyhow::{Result, anyhow};
 use dbus::{

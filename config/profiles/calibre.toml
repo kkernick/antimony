@@ -5,7 +5,7 @@ binaries = ["calibre-*", "calibredb", "ebook-*", "fetch-ebook-metadata", "lrf*",
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

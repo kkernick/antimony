@@ -3,5 +3,5 @@ features = ["dns", "electron", "https", "pipewire", "vaapi", "xdg-open"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

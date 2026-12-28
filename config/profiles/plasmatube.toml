@@ -4,5 +4,5 @@ features = ["dns", "https", "kf6", "sdl"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 owns = ["org.kde.plasmatube"]

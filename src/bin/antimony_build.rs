@@ -1,6 +1,5 @@
 //! Build antimony.
 //! This is just a cargo wrapper that uses predefined values.
-#![allow(unused_crate_dependencies)]
 
 use antimony::shared::{env::HOME_PATH, which::AntimonyWhich};
 use anyhow::{Result, anyhow};
@@ -8,14 +7,17 @@ use clap::Parser;
 use spawn::{Spawner, StreamMode};
 use std::{env, fs};
 
-#[derive(Parser, Default)]
-#[command(name = "Antimony-Build")]
-#[command(version)]
-#[command(about = "A Utility for Building Antimony")]
+#[derive(Parser)]
+#[command(
+    name = "build",
+    version,
+    about = "A Utility for Building Antimony",
+    infer_long_args = true
+)]
 pub struct Cli {
     /// A recipe to build antimony with, and benchmark that artifact. Defaults to using
     /// wherever `antimony` resolves to, and doesn't build.
-    #[arg(long)]
+    #[arg(long, value_name = "RECIPE")]
     pub recipe: String,
 
     /// Build with cargo nightly.

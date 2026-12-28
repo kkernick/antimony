@@ -6,5 +6,5 @@ requires = ["gio", "gir"]
 files = ["libjavascriptcoregtk*", "libwebkitgtk*"]
 directories = ["webkitgtk-6.0"]
 
-[ipc]
+[ipc.dbus]
 portals = ["Realtime"]

@@ -4,5 +4,5 @@ features = ["gst", "libadwaita", "mpris", "pipewire"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Background", "FileChooser", "Inhibit"]

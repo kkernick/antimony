@@ -3,5 +3,5 @@ features = ["electron"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

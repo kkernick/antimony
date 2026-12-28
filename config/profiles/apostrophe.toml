@@ -4,5 +4,5 @@ features = ["gtksourceview", "libadwaita", "libspelling", "python", "webkit"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Documents", "FileChooser"]

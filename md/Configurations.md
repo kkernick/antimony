@@ -25,7 +25,7 @@ features = ["dri", "fonts", "shell", "vulkan", "wayland"]
 [home]  
 policy = "Overlay"  
   
-[ipc]  
+[ipc.dbus]  
 portals = ["Documents", "FileChooser", "Settings"]  
   
 [files]  

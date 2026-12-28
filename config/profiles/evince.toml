@@ -4,7 +4,7 @@ features = ["gtk3"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

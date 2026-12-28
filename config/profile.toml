@@ -229,8 +229,6 @@
 # Self-explanatory. If there should never be two running instances just abort.
 # lock_policy = "Abort"
 
-# IPC is mediated via xdg-dbus-proxy, allowing selective communication--particularly for Portals. For more
-# information, see xdg-dbus-proxy's manual page.
 # [ipc]
 #
 # This setting overrules everything else in this section, and unconditionally disables all
@@ -254,6 +252,10 @@
 # is not way to filter the system bus. You either pass it entirely, or you don't (And you almost definitely
 # don't need to unless your application talks to privileged busses, like virt-manager).
 # system_bus = false
+#
+# IPC is mediated via xdg-dbus-proxy, allowing selective communication--particularly for Portals. For more
+# information, see xdg-dbus-proxy's manual page.
+# [ipc.dbus]
 #
 # Portals are used primarily by Flatpak to provide functionality within a sandbox, use as Background to
 # run in the background, Camera for the camera, FileChooser to provide arbitrary files, OpenURI to

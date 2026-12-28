@@ -5,7 +5,7 @@ binaries = ["obs-ffmpeg-mux"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser", "ScreenCast"]
 
 [libraries]

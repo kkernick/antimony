@@ -5,7 +5,7 @@ conflicts = ["hardened_malloc"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 owns = ["com.jeffser.Alpaca.Service"]
 

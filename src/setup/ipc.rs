@@ -1,6 +1,3 @@
-//! Antimony uses xdg-dbus-proxy to proxy the user bus. It does this by spawning an associated process
-//! that hooks onto the sandbox's user bus socket, and mediating the calls that come in.
-
 use crate::{
     fab::{
         bin::BINARY_ROOTS,
@@ -12,7 +9,10 @@ use crate::{
         create_parent, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
         landlock::{LandlockPolicy, RW},
-        profile::{Profile, ipc::Portal, ns::Namespace},
+        profile::{
+            ipc::{DBus, Portal},
+            ns::Namespace,
+        },
         utility,
         which::{AntimonyWhich, which},
     },
@@ -41,7 +41,7 @@ use wayrs_protocols::security_context_v1::WpSecurityContextManagerV1;
 /// Get the Spawner used to run Proxy.
 #[allow(clippy::too_many_lines)]
 pub fn run(
-    profile: &Profile,
+    dbus: &DBus,
     instance: &Temp,
     info: Option<PathBuf>,
     id: &str,
@@ -51,24 +51,13 @@ pub fn run(
     let sof = cache.join("sof");
     let app_dir = RUNTIME_DIR.join("app").join(id);
     let proxy = instance.full().join("proxy");
-    let harden = profile
-        .ipc
-        .as_ref()
-        .is_some_and(|ipc| ipc.harden.unwrap_or_default());
-    let landlock = harden && landlock::abi().is_ok();
+    let landlock = landlock::abi().is_ok();
     let reaper = utility("reaper");
 
     create_path(proxy.as_path())?;
     create_path(app_dir.as_path())?;
 
-    // Create an SOF for the proxy.
-    // It's shared between every application and instance.
-    // The attack surface for this is bordering on paranoid, as
-    // we don't trust the proxy, or expect the sandbox to somehow
-    // access the proxy's sandbox through the user bus. Still, we
-    // have the means to do this, so might as well. The real
-    // paranoia is below.
-    if harden && as_effective!({ create_path(sof.as_path()) })? {
+    if as_effective!({ create_path(sof.as_path()) })? {
         let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
         libraries.merge(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;
@@ -106,13 +95,7 @@ pub fn run(
         ]);
     }
 
-    if harden {
-        let sof_str = sof.to_string_lossy();
-        mount_roots(&sof_str, &proxy)?;
-    } else {
-        mount_roots("", &proxy)?;
-    }
-
+    mount_roots(&sof.to_string_lossy(), &proxy)?;
     let mut post = Vec::new();
 
     if landlock {
@@ -169,56 +152,90 @@ pub fn run(
         proxy.output_i(StreamMode::Log(log::Level::Debug));
     }
 
-    if let Some(ipc) = &profile.ipc {
-        if let Some(portals) = &ipc.portals {
-            let desktop = "org.freedesktop.portal.Desktop";
-            let path = "/org/freedesktop/portal/desktop";
+    if let Some(portals) = &dbus.portals {
+        let desktop = "org.freedesktop.portal.Desktop";
+        let path = "/org/freedesktop/portal/desktop";
+        post.extend([
+            format!("--call={desktop}=org.freedesktop.DBus.Properties.*@{path}/*"),
+            format!("--call={desktop}=org.freedesktop.DBus.Introspectable.Introspect@{path}"),
+        ]);
+
+        for portal in portals {
+            if portal == &Portal::Settings {
+                post.push(format!(
+                    "--broadcast={desktop}=org.freedesktop.portal.Settings.SettingChanged@{path}"
+                ));
+            }
             post.extend([
-                format!("--call={desktop}=org.freedesktop.DBus.Properties.*@{path}/*"),
-                format!("--call={desktop}=org.freedesktop.DBus.Introspectable.Introspect@{path}"),
+                format!("--call={desktop}=org.freedesktop.portal.{portal}.*@{path}"),
+                format!("--talk=org.freedesktop.portal.{portal}"),
             ]);
-
-            for portal in portals {
-                if portal == &Portal::Settings {
-                    post.push(format!("--broadcast={desktop}=org.freedesktop.portal.Settings.SettingChanged@{path}"));
-                }
-                post.extend([
-                    format!("--call={desktop}=org.freedesktop.portal.{portal}.*@{path}"),
-                    format!("--talk=org.freedesktop.portal.{portal}"),
-                ]);
-            }
         }
+    }
 
-        let permit_call = |portal: &str| -> String {
-            let path = portal.replace('.', "/").to_ascii_lowercase();
-            format!("--call={portal}=org.freedesktop.DBus.Properties.*@{path}")
-        };
+    let permit_call = |portal: &str| -> String {
+        let path = portal.replace('.', "/").to_ascii_lowercase();
+        format!("--call={portal}=org.freedesktop.DBus.Properties.*@{path}")
+    };
 
-        if let Some(sees) = &ipc.sees {
-            for portal in sees {
-                post.extend([format!("--see={portal}"), permit_call(portal)]);
-            }
+    if let Some(sees) = &dbus.sees {
+        for portal in sees {
+            post.extend([format!("--see={portal}"), permit_call(portal)]);
         }
-        if let Some(talks) = &ipc.talks {
-            for portal in talks {
-                post.extend([format!("--talk={portal}"), permit_call(portal)]);
-            }
+    }
+    if let Some(talks) = &dbus.talks {
+        for portal in talks {
+            post.extend([format!("--talk={portal}"), permit_call(portal)]);
         }
+    }
 
-        if let Some(owns) = &ipc.owns {
-            for portal in owns {
-                post.extend([format!("--own={portal}"), permit_call(portal)]);
-            }
+    if let Some(owns) = &dbus.owns {
+        for portal in owns {
+            post.extend([format!("--own={portal}"), permit_call(portal)]);
         }
+    }
 
-        if let Some(calls) = &ipc.calls {
-            for portal in calls {
-                post.push(format!("--call={portal}"));
-            }
+    if let Some(calls) = &dbus.calls {
+        for portal in calls {
+            post.push(format!("--call={portal}"));
         }
     }
 
     Ok((proxy, post))
+}
+
+pub fn setup_wayland(handle: &Spawner, instance: &Temp, id: &str) -> Result<(PathBuf, String)> {
+    let res = || -> Result<_> {
+        let (r, w) = pipe2(OFlag::O_CLOEXEC)?;
+        let path = instance.full().join("wayland");
+        let fd = UnixListener::bind(&path)?.into();
+        let mut conn: wayrs_client::Connection<()> = Connection::connect()?;
+        conn.blocking_roundtrip()?;
+
+        let manager = conn.bind_singleton::<WpSecurityContextManagerV1>(1)?;
+        let context = manager.create_listener(&mut conn, fd, r);
+
+        context.set_sandbox_engine(&mut conn, CString::from_str("antimony")?);
+        context.set_app_id(&mut conn, CString::from_str(id)?);
+        context.set_instance_id(&mut conn, CString::from_str(instance.name())?);
+        context.commit(&mut conn);
+        context.destroy(&mut conn);
+        manager.destroy(&mut conn);
+
+        conn.blocking_roundtrip()?;
+
+        // Attach the FD to the sandbox by passing it across the fork (This reverts the CLOEXEC).
+        handle.fd_arg_i("--sync-fd", w);
+
+        info!("Using security-context wayland socket");
+        Ok((path, "wayland-0".into()))
+    };
+
+    res().or_else(|e| {
+        warn!("Could not create secure wayland socket: {e}. Passing WAYLAND_DISPLAY instead");
+        let display = env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
+        Ok((RUNTIME_DIR.join(&display), display))
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -286,48 +303,12 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let permissions = *RW | Filesystem::Unix;
 
     if ipc.wayland.unwrap_or(false) {
-        let (path, display) = {
-            let res = || -> Result<_> {
-                let (r, w) = pipe2(OFlag::O_CLOEXEC)?;
-                let path = args.instance.full().join("wayland");
-                let fd = UnixListener::bind(&path)?.into();
-                let mut conn: wayrs_client::Connection<()> = Connection::connect()?;
-                conn.blocking_roundtrip()?;
-
-                let manager = conn.bind_singleton::<WpSecurityContextManagerV1>(1)?;
-                let context = manager.create_listener(&mut conn, fd, r);
-
-                context.set_sandbox_engine(&mut conn, CString::from_str("antimony")?);
-                context.set_app_id(&mut conn, CString::from_str(&args.id)?);
-                context.set_instance_id(&mut conn, CString::from_str(args.instance.name())?);
-                context.commit(&mut conn);
-                context.destroy(&mut conn);
-                manager.destroy(&mut conn);
-
-                conn.blocking_roundtrip()?;
-
-                // Attach the FD to the sandbox by passing it across the fork (This reverts the CLOEXEC).
-                args.handle.fd_arg_i("--sync-fd", w);
-
-                info!("Using security-context wayland socket");
-                Ok((path, "wayland-0".into()))
-            };
-
-            res().unwrap_or_else(|e| {
-                warn!(
-                    "Could not create secure wayland socket: {e}. Passing WAYLAND_DISPLAY instead"
-                );
-                let display = env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
-                (RUNTIME_DIR.join(&display), display)
-            })
-        };
-
+        let (path, display) = setup_wayland(&args.handle, args.instance, &args.id)?;
         #[rustfmt::skip]
         args.handle.args_i([
             "--ro-bind-try", &path.to_string_lossy(), &format!("{runtime}/{display}"),
             "--setenv", "WAYLAND_DISPLAY", &display,
         ]);
-
         if let Some(policy) = &mut args.policy {
             policy.update(runtime, permissions);
         }
@@ -349,11 +330,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let instance_dir = args.instance.full();
     let instance_dir_str = instance_dir.to_string_lossy();
 
-    let proxy = ipc.portals.is_some()
-        || ipc.owns.is_some()
-        || ipc.talks.is_some()
-        || ipc.sees.is_some()
-        || ipc.calls.is_some();
+    let proxy = ipc.dbus.is_some();
     let user_bus = ipc.user_bus.unwrap_or(false);
 
     let info = if (user_bus || proxy) && !ipc.no_flatpak.unwrap_or_default() {
@@ -415,12 +392,13 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             policy.update(RUNTIME_STR.as_str(), permissions);
         }
 
-    // Or mediate via the proxy if the proxy is actually needed.
-    } else if proxy {
-        let (proxy, post) = timer!("::proxy_run", run(&args.profile, args.instance, info, id,))?;
+        // Or mediate via the proxy if the proxy is actually needed.
+    }
+    if let Some(dbus) = &ipc.dbus {
+        let (proxy, post) = timer!("::proxy_run", run(dbus, args.instance, info, id,))?;
 
         if !args.run.dry {
-            if ipc.harden.unwrap_or_default() && args.profile.seccomp.is_some() {
+            if args.profile.seccomp.is_some() {
                 let network = ipc.network.as_ref().map_or((None, None, None), |network| {
                     (
                         network.monitor,

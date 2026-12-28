@@ -1,7 +1,7 @@
 id = "org.kde.dolphin"
 features = ["kf6", "xdg-open"]
 
-[ipc]
+[ipc.dbus]
 owns = ["org.kde.dolphin.*"]
 
 [files.user]

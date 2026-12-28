@@ -5,6 +5,6 @@ features = ["dns", "gio", "https", "libadwaita", "libclapper", "libpeas"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 owns = ["org.mpris.MediaPlayer2.tubefeeder.*"]

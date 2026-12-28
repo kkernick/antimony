@@ -5,7 +5,7 @@ binaries = ["deskflow-core"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["RemoteDesktop", "InputCapture"]
 
 [libraries]

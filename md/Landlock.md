@@ -50,7 +50,7 @@ By default, Antimony will enforce appropriate IPC permissions depending on the p
 1. You need to bind to a socket for IPC that is not the traditional user/system bus. The `ipc.sockets` field can provide this permission. Because Landlock operates on Paths, you should provide the directory the socket is contained in:
 
 ```toml
-[ipc] 
+[ipc.dbus] 
 sockets = ["/var/run/libvirt"]
 ```
 

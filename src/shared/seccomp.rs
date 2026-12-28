@@ -12,9 +12,10 @@ use anyhow::Result;
 use inotify::{Inotify, WatchMask};
 use log::{debug, error, warn};
 use nix::{
+    errno::Errno,
     libc::EPERM,
     poll::{PollFd, PollFlags, PollTimeout, poll},
-    sys::socket::{self, ControlMessage, MsgFlags},
+    sys::socket::{self, ControlMessage, ControlMessageOwned, MsgFlags, recvmsg},
     unistd::{read, write},
 };
 use parking_lot::ReentrantMutex;
@@ -31,10 +32,10 @@ use std::{
     borrow::Cow,
     fs::{self, File},
     hash::{DefaultHasher, Hash, Hasher},
-    io::IoSlice,
+    io::{self, IoSlice, IoSliceMut},
     os::{
-        fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
-        unix::net::UnixStream,
+        fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd},
+        unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{
@@ -678,4 +679,54 @@ pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<
         filter.add_rule(action, Syscall::from_name(string)?)?;
     }
     Ok(())
+}
+
+/// Receive a file descriptor from a Unix socket as an `OwnedFd`.
+///
+/// ## Errors
+/// This function will fail if the message cannot be sent.
+pub fn receive_fd(listener: &UnixListener) -> Result<Option<(OwnedFd, String)>, io::Error> {
+    listener.set_nonblocking(true)?;
+
+    let fd = listener.as_fd();
+    let mut fds = [PollFd::new(fd, PollFlags::POLLIN)];
+    let res = poll(&mut fds, PollTimeout::from(1000u16))?;
+
+    let stream = if res == 0 {
+        None
+    } else {
+        match listener.accept() {
+            Ok((stream, _addr)) => Some(stream),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
+            Err(e) => return Err(e),
+        }
+    };
+
+    if let Some(stream) = stream {
+        let mut buf = [0u8; 256];
+        let pair = || -> Result<Option<(OwnedFd, usize)>, Errno> {
+            let raw_fd = stream.as_raw_fd();
+
+            let mut io = [IoSliceMut::new(&mut buf)];
+            let mut msg_space = nix::cmsg_space!([RawFd; 1]);
+            let msg = recvmsg::<()>(raw_fd, &mut io, Some(&mut msg_space), MsgFlags::empty())?;
+            for cmsg in msg.cmsgs()? {
+                if let ControlMessageOwned::ScmRights(fds) = cmsg
+                    && let Some(fd) = fds.first()
+                {
+                    let owned_fd = unsafe { OwnedFd::from_raw_fd(*fd) };
+                    return Ok(Some((owned_fd, msg.bytes)));
+                }
+            }
+            Ok(None)
+        }()?;
+
+        if let Some((fd, bytes)) = pair {
+            let name = String::from_utf8_lossy(&buf[..bytes])
+                .trim_end_matches(char::from(0))
+                .to_owned();
+            return Ok(Some((fd, name)));
+        }
+    }
+    Ok(None)
 }

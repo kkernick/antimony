@@ -4,5 +4,5 @@ features = ["kf6"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 talks = ["org.kde.kclockd"]

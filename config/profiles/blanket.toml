@@ -1,5 +1,5 @@
 id = "com.rafaelmardojai.Blanket"
 features = ["gst", "libadwaita", "mpris", "pipewire"]
 
-[ipc]
+[ipc.dbus]
 portals = ["Background", "FileChooser", "Inhibit"]

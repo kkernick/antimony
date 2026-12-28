@@ -1,5 +1,3 @@
-#![allow(clippy::missing_errors_doc)]
-
 use crate::{
     fab::{localize_home, localize_path, resolve},
     shared::{
@@ -103,20 +101,6 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             }
         }
 
-        if let Some(policy) = info.policy
-            && let Some(permissions) = &files.permissions
-        {
-            for (path, mode) in permissions {
-                let (_, dest) = localize_path(path, false)?;
-                match mode {
-                    FileMode::ReadOnly => policy.update(dest, *RO),
-                    FileMode::ReadWrite => policy.update(dest, *RW),
-                    FileMode::Executable => policy.update(dest, *RX),
-                    FileMode::ExecWrite => policy.update(dest, *WX),
-                }
-            }
-        }
-
         if let Some(system) = &files.platform {
             for mode in FILE_MODES {
                 if let Some(files) = system.get(&mode) {
@@ -146,6 +130,20 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     "--tmp-overlay",
                     &localize_home(&path),
                 ]);
+            }
+        }
+
+        if let Some(policy) = info.policy
+            && let Some(permissions) = &files.permissions
+        {
+            for (path, mode) in permissions {
+                let (_, dest) = localize_path(path, false)?;
+                match mode {
+                    FileMode::ReadOnly => policy.update(dest, *RO),
+                    FileMode::ReadWrite => policy.update(dest, *RW),
+                    FileMode::Executable => policy.update(dest, *RX),
+                    FileMode::ExecWrite => policy.update(dest, *WX),
+                }
             }
         }
     }

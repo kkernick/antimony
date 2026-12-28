@@ -4,7 +4,7 @@ features = ["dri", "vulkan", "wayland"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser", "Settings"]
 
 [files]

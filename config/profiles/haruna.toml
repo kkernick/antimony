@@ -4,7 +4,7 @@ features = ["kf6-kfilemetadata", "kf6-kio", "kf6-kwindowsystem", "kf6-qml", "mpr
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

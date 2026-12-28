@@ -39,7 +39,7 @@ home.policy = "Enabled"
 features = ["electron", "pipewire", "vaapi", "network", "xdg-open", "qt5"]
 arguments = ["--ozone-platform=wayland"]
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 ```
@@ -52,7 +52,7 @@ home.policy = "Enabled"
 
 features = ["libadwaita", "mpris", "pipewire", "gst", "vaapi"]
 
-[ipc]
+[ipc.dbus]
 portals = ["Background", "FileChooser", "Inhibit"]
 ```
 
@@ -68,7 +68,7 @@ features = ["kf6"]
 files = ["libOkular6Core*"]
 directories = ["qt6/plugins/okular_generators"]
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 ```

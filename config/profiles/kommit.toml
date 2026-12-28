@@ -5,7 +5,7 @@ binaries = ["kommitdiff", "kommitmerge"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]
 
 [libraries]

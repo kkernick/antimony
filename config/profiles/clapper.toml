@@ -4,5 +4,5 @@ features = ["libadwaita", "libclapper", "mpris"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["FileChooser"]

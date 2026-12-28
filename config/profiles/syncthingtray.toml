@@ -3,7 +3,7 @@ features = ["electron", "kf6", "localhost", "tray"]
 [home]
 policy = "Enabled"
 
-[ipc]
+[ipc.dbus]
 portals = ["Notifications"]
 
 [[hooks.pre]]

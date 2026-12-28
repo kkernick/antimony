@@ -108,7 +108,7 @@ Some features will ask for such restrictions, and given the whitelisting approac
 * `antimony run $PROFILE --network=disabled`
 * `antimony run $PROFILE --landlock=false`
 
-These will pin-point the security system that is causing your problem. From there, you can add the necessary definitions to your profile by following the [IPC](./IPC.md) documentation. However, for a quick rundown:
+These will pin-point the security system that is causing your problem. From there, you can add the necessary definitions to your profile by following the [ipc.dbus](./IPC.md) documentation. However, for a quick rundown:
 * The `network` feature permits *all* traffic across *all* ports.
 * The `lan` feature only permits private networks (i.e `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8`)
 * The `localhost` feature only permits intra-machine networking (i.e `127.0.0.1` and `::1`)

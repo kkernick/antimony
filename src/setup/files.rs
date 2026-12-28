@@ -1,5 +1,3 @@
-#![allow(clippy::missing_docs_in_private_items)]
-
 use crate::{
     fab::{localize_path, resolve},
     shared::{
@@ -53,7 +51,7 @@ fn lockdown_file(
     src: Option<Cow<'_, str>>,
     dst: &str,
     handle: &Spawner,
-    ro: bool,
+    mode: FileMode,
     policy: &mut Option<LandlockPolicy>,
 ) {
     let src = src.unwrap_or(Cow::Borrowed(dst));
@@ -77,21 +75,16 @@ fn lockdown_file(
 
     handle.args_i(["--file", &format!("{}", fd.as_raw_fd()), dst]);
     handle.fd_i(fd);
-    handle.args_i(["--chmod", if ro { "444" } else { "666" }, dst]);
+    handle.args_i(["--chmod", mode.chmod(), dst]);
     if let Some(policy) = policy
         && let Some(parent) = Path::new(dst).parent()
     {
-        let mut allowed = Set::default();
-        allowed.insert(Filesystem::ReadFile);
-        if !ro {
-            allowed.extend([Filesystem::WriteFile, Filesystem::Truncate]);
-        }
         policy
             .paths
             .get_or_insert_default()
             .entry(parent.to_string_lossy().into_owned())
             .or_default()
-            .extend(allowed);
+            .extend(mode.permission());
     }
 }
 
@@ -164,33 +157,24 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
 
             // Lockdown takes all user files and passes them as FDs. Folders are not supported.
             if lockdown {
-                if let Some(ro) = user.remove(&FileMode::ReadOnly) {
-                    for file in ro {
-                        let (src, dest) = localize_path(&file, true)?;
-                        lockdown_file(src, &dest, &args.handle, true, &mut args.policy);
-                    }
-                }
-                if let Some(rw) = user.remove(&FileMode::ReadWrite) {
-                    for file in rw {
-                        let (src, dest) = localize_path(&file, true)?;
-                        lockdown_file(src, &dest, &args.handle, false, &mut args.policy);
+                for mode in FILE_MODES {
+                    if let Some(files) = user.remove(&mode) {
+                        for file in files {
+                            let (src, dest) = localize_path(&file, true)?;
+                            lockdown_file(src, &dest, &args.handle, mode, &mut args.policy);
+                        }
                     }
                 }
             }
         }
 
-        if let Some(system) = &mut files.platform
-            && let Some(exe) = system.remove(&FileMode::Executable)
-        {
-            exe.into_iter()
-                .try_for_each(|file| get_x(None, &file, &args.handle, &mut args.policy))?;
-        }
-
-        if let Some(system) = &mut files.resources
-            && let Some(exe) = system.remove(&FileMode::Executable)
-        {
-            exe.into_iter()
-                .try_for_each(|file| get_x(None, &file, &args.handle, &mut args.policy))?;
+        for system in [&mut files.platform, &mut files.resources] {
+            if let Some(system) = system
+                && let Some(exe) = system.remove(&FileMode::Executable)
+            {
+                exe.into_iter()
+                    .try_for_each(|file| get_x(None, &file, &args.handle, &mut args.policy))?;
+            }
         }
 
         if let Some(direct) = &mut files.direct {
