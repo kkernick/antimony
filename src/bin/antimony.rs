@@ -6,8 +6,11 @@ use antimony::{
 };
 use anyhow::Result;
 use clap::Parser;
+use nix::sys::prctl::set_dumpable;
 
 fn main() -> Result<()> {
+    set_dumpable(false)?;
+
     // Unfortunately, there is only a finite about of things that need
     // Effective Access (The Configuration Store, SOF), and only a handful
     // actual need write-permission.

@@ -33,6 +33,9 @@ impl Args {
         let dest = self.dest.map_or_else(|| PWD.clone(), PathBuf::from);
         let object = self.object;
         let export = |name: &str| -> Result<()> {
+            if name.contains("..") || name.starts_with('/') {
+                return Err(anyhow::anyhow!("Invalid {object} name: {name}"));
+            }
             let content = if !self.system
                 && let Ok(user) = USER_STORE.borrow().bytes(name, object)
             {

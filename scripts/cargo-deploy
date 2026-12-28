@@ -26,15 +26,15 @@ fi
 
 sudo cp --remove-destination -v "$DIR/antimony" "/usr/bin/antimony"
 
-for UTIL in spawn monitor dumper open tracer lockdown notify reaper writer; do
+for UTIL in spawn monitor dumper open tracer lockdown notify reaper writer ping; do
     sudo cp --remove-destination -v "$DIR/antimony-$UTIL" "/usr/share/antimony/utilities/antimony-$UTIL"
 done
 
-if [ ! $(cat /etc/passwd | grep "antimony:") ]; then
+if ! getent passwd antimony >/dev/null 2>&1; then
     sudo useradd -r antimony
 fi
 
-if [ ! $(cat /etc/passwd | grep "antimony-lockdown:") ]; then
+if ! getent passwd antimony-lockdown >/dev/null 2>&1; then
     sudo useradd -r antimony-lockdown
 fi
 

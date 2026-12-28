@@ -467,7 +467,10 @@ pub fn collect(
             {
                 x.par_iter()
                     .filter_map(|(file, _)| {
-                        let path = direct_path(file, sys_dir);
+                        let Ok(path) = direct_path(file, sys_dir) else {
+                            log::warn!("Rejecting direct file {file}");
+                            return None;
+                        };
                         handle_localize(
                             &path.to_string_lossy(),
                             instance,

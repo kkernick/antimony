@@ -296,7 +296,7 @@ pub fn get_libraries(path: &str) -> Result<SortVec<String>> {
 /// ```
 pub fn resolve(mut string: Cow<'_, str>) -> Cow<'_, str> {
     if string.starts_with('~') {
-        string = Cow::Owned(string.replacen('~', "/home/antimony", 1));
+        string = Cow::Owned(string.replacen('~', HOME.as_str(), 1));
     }
 
     let mut resolved = if string.contains('$') {
@@ -307,7 +307,7 @@ pub fn resolve(mut string: Cow<'_, str>) -> Cow<'_, str> {
             if ch == '$' {
                 let mut var_name = String::new();
                 while let Some(&next) = chars.peek() {
-                    if next.is_ascii_uppercase() || next.is_ascii_digit() || next == '_' {
+                    if next.is_ascii_alphanumeric() || next == '_' {
                         var_name.push(next);
                         chars.next();
                     } else {
@@ -352,6 +352,21 @@ pub fn resolve(mut string: Cow<'_, str>) -> Cow<'_, str> {
     resolved
 }
 
+/// Replace a leading, component-aligned occurrence
+#[must_use]
+pub fn replace_home_prefix<'a>(path: &'a str, from: &str, to: &str) -> Cow<'a, str> {
+    path.strip_prefix(&format!("{from}/")).map_or_else(
+        || {
+            if path == from {
+                Cow::Owned(to.to_owned())
+            } else {
+                Cow::Borrowed(path)
+            }
+        },
+        |rest| Cow::Owned(format!("{to}/{rest}")),
+    )
+}
+
 /// Localize a home path to /home/antimony
 ///
 /// ## Examples
@@ -362,11 +377,7 @@ pub fn resolve(mut string: Cow<'_, str>) -> Cow<'_, str> {
 /// ```
 #[inline]
 pub fn localize_home(path: &str) -> Cow<'_, str> {
-    if path.starts_with("/home") {
-        Cow::Owned(path.replacen(HOME.as_str(), "/home/antimony", 1))
-    } else {
-        Cow::Borrowed(path)
-    }
+    replace_home_prefix(path, HOME.as_str(), "/home/antimony")
 }
 
 /// Localize a path, returning the resolved source, and where it should be mounted in the sandbox.

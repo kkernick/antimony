@@ -253,7 +253,7 @@ impl Args {
                         _ => Some(format!("Invalid object: {name}")),
                     }
                 } else {
-                    Some(format!("No such {}: name", object.name()))
+                    Some(format!("No such {}: {name}", object.name()))
                 }
             };
 

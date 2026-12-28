@@ -215,39 +215,43 @@ fn resolve_feature(
     blacklist: &mut SortVec<String>,
     searched: &mut Set<String>,
 ) -> Result<(), Error> {
-    // If we haven't search this already.
-    if !searched.contains(feature) && !blacklist.contains(feature) {
-        // Add this feature to our feature list if it doesn't exit.
-        *features.entry(feature.to_owned()).or_default() += 1;
+    if blacklist.contains(feature) {
+        return Ok(());
+    }
 
-        // Add to searched.
-        searched.insert(feature.to_owned());
+    *features.entry(feature.to_owned()).or_default() += 1;
 
-        // Get a copy of the required features, and conflicting features.
-        let (requires, conflicts) = {
-            match load_feature(feature, db) {
-                Ok(feature) => (feature.requires.clone(), feature.conflicts.clone()),
-                Err(e) => {
-                    warn!("Could not load feature {feature}: {e}");
-                    (None, None)
-                }
-            }
-        };
+    if searched.contains(feature) {
+        return Ok(());
+    }
 
-        // Resolve the requirements.
-        if let Some(requires) = requires {
-            for require in requires {
-                resolve_feature(&require, db, features, blacklist, searched)?;
+    // Add to searched.
+    searched.insert(feature.to_owned());
+
+    // Get a copy of the required features, and conflicting features.
+    let (requires, conflicts) = {
+        match load_feature(feature, db) {
+            Ok(feature) => (feature.requires.clone(), feature.conflicts.clone()),
+            Err(e) => {
+                warn!("Could not load feature {feature}: {e}");
+                (None, None)
             }
         }
+    };
 
-        // Strike out conflicts.
-        if let Some(conflicts) = conflicts {
-            blacklist.merge(conflicts.clone());
-            for conflict in conflicts {
-                if features.contains_key(&conflict) {
-                    strike_feature(&conflict, db, features)?;
-                }
+    // Resolve the requirements.
+    if let Some(requires) = requires {
+        for require in requires {
+            resolve_feature(&require, db, features, blacklist, searched)?;
+        }
+    }
+
+    // Strike out conflicts.
+    if let Some(conflicts) = conflicts {
+        blacklist.merge(conflicts.clone());
+        for conflict in conflicts {
+            if features.contains_key(&conflict) {
+                strike_feature(&conflict, db, features)?;
             }
         }
     }
@@ -299,16 +303,21 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         }();
 
         match code {
+            // The condition is satisfied; apply the feature.
+            Ok(0) => {}
             Ok(code) => {
-                if code != 0 {
-                    warn!("Condition for feature {} not met", feature.name);
-                }
+                warn!(
+                    "Condition for feature {} not met (exit {code}); skipping",
+                    feature.name
+                );
+                return;
             }
             Err(e) => {
                 error!(
-                    "Failed to check condition for feature {}: {e}",
+                    "Failed to check condition for feature {}: {e}; skipping",
                     feature.name
                 );
+                return;
             }
         }
     }

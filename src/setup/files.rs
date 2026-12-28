@@ -97,7 +97,7 @@ pub fn add_file(
     policy: &mut Option<LandlockPolicy>,
     sys_dir: &Path,
 ) -> Result<()> {
-    let path = direct_path(file, sys_dir);
+    let path = direct_path(file, sys_dir)?;
     create_parent(path.as_path())?;
     if let Ok(mut file) = File::create_new(&path) {
         let contents = resolve(Cow::Borrowed(contents));

@@ -74,8 +74,13 @@ impl Args {
             Profile::edit(&buffer)?
         };
 
+        let system = self.system && privileged();
         if let Some(out) = commit {
-            USER_STORE.borrow().store(&self.name, table, &out)?;
+            if system {
+                SYSTEM_STORE.borrow().store(&self.name, table, &out)?;
+            } else {
+                USER_STORE.borrow().store(&self.name, table, &out)?;
+            }
             if self.name == "default" || self.feature {
                 eprintln!(
                     "{}",
@@ -84,7 +89,11 @@ impl Args {
                 );
             }
         } else if new {
-            USER_STORE.borrow().remove(&self.name, table)?;
+            if system {
+                SYSTEM_STORE.borrow().remove(&self.name, table)?;
+            } else {
+                USER_STORE.borrow().remove(&self.name, table)?;
+            }
         }
 
         Ok(())

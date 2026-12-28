@@ -23,6 +23,7 @@
 ./target/x86_64-unknown-linux-gnu/release/antimony-notify=/usr/share/antimony/utilities/antimony-notify
 ./target/x86_64-unknown-linux-gnu/release/antimony-reaper=/usr/share/antimony/utilities/antimony-reaper
 ./target/x86_64-unknown-linux-gnu/release/antimony-writer=/usr/share/antimony/utilities/antimony-writer
+./target/x86_64-unknown-linux-gnu/release/antimony-ping=/usr/share/antimony/utilities/antimony-ping
 
 ./config/profiles=/usr/share/antimony/config
 ./config/features=/usr/share/antimony/config

@@ -2,7 +2,7 @@
 #![allow(clippy::absolute_paths)]
 
 use crate::shared::{
-    Map, Set, ThreadMap, create_parent,
+    Map, Set, ThreadMap, atomic_write, create_parent,
     env::CACHE_DIR,
     profile::seccomp::{Policy, Seccomp},
     sortvec::SortVec,
@@ -30,7 +30,7 @@ use seccomp::{
 use spawn::Spawner;
 use std::{
     borrow::Cow,
-    fs::{self, File},
+    fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, IoSlice, IoSliceMut},
     os::{
@@ -144,7 +144,7 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
     // Whether anything has been added to `policies` since the last commit.
     let mut dirty = false;
 
-    loop {
+    'outer: loop {
         if term.load(Ordering::Relaxed) {
             break;
         }
@@ -194,7 +194,7 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
 
             if len > MAX_PACKET {
                 error!("Oversized frame ({len} bytes)");
-                break;
+                break 'outer;
             }
             if buf.len() - offset - HEADER_LEN < len {
                 break;
@@ -511,6 +511,7 @@ pub fn new(
         };
 
     let filter = match seccomp.policy.unwrap_or(Policy::Disabled) {
+        Policy::Disabled if network.is_some() => Some(Filter::new(Action::Allow)?),
         Policy::Disabled => None,
         Policy::Permissive | Policy::Notifying => Some(Filter::new(Action::Notify)?),
         Policy::Enforcing => Some(Filter::new(Action::Errno(EPERM))?),
@@ -609,7 +610,7 @@ pub fn new(
 
         let out = sys_dir.join("seccomp.filter");
         if !out.exists() {
-            as_effective!(fs::write(&out, bitcode::encode(&reaper_filter)))?;
+            as_effective!(atomic_write(&out, &bitcode::encode(&reaper_filter)))?;
         }
         #[rustfmt::skip]
         handle.args_i([

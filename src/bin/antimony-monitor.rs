@@ -28,13 +28,14 @@ use nix::{
             socket,
         },
     },
-    unistd::Pid,
+    unistd::{Pid, getpgid},
 };
-use parking_lot::ReentrantMutex;
+use parking_lot::{Mutex, ReentrantMutex};
 use seccomp::{notify::Pair, syscall::Syscall};
 use signal_hook::{consts, flag};
 use std::{
     fs, io,
+    net::IpAddr,
     os::{
         fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
         unix::net::UnixListener,
@@ -256,6 +257,7 @@ pub enum Verdict {
 ///
 /// ## Errors
 /// If the process cannot be spawned.
+#[allow(clippy::arithmetic_side_effects)]
 pub fn notify(
     profile: &str,
     call: i32,
@@ -297,9 +299,15 @@ pub fn notify(
             #[allow(clippy::cast_possible_wrap)]
             let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
 
-            // Let the others clean up.
-            if let Err(e) = kill(Pid::from_raw(0), SIGTERM) {
-                bail!("Failed to kill child: {e}");
+            match getpgid(Some(Pid::from_raw(pid.cast_signed()))) {
+                Ok(group) => {
+                    if let Err(e) = kill(Pid::from_raw(-group.as_raw()), SIGTERM) {
+                        bail!("Failed to kill child: {e}");
+                    }
+                }
+                // The process already exited; nothing left to signal.
+                Err(Errno::ESRCH) => {}
+                Err(e) => bail!("Failed to kill child: {e}"),
             }
             Verdict::Deny
         }
@@ -315,8 +323,8 @@ pub fn notify(
 pub fn network_notify(
     profile: &str,
     name: &str,
-    hosts: &mut Set<String>,
-    blocked: &mut Set<String>,
+    hosts: &Arc<Mutex<Set<String>>>,
+    blocked: &Arc<Mutex<Set<String>>>,
     db_fd: &Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<Verdict> {
     #[rustfmt::skip]
@@ -332,16 +340,16 @@ pub fn network_notify(
         "Save" => Verdict::Save,
         "Allow" | "Once" => Verdict::Allow,
         "Deny" => {
-            blocked.insert(name.to_owned());
+            blocked.lock().insert(name.to_owned());
             Verdict::Deny
         }
         "Never" => {
-            blocked.insert(name.to_owned());
+            blocked.lock().insert(name.to_owned());
             send_packet(profile.to_owned(), name.to_owned(), None, false, db_fd)?;
             Verdict::Deny
         }
         wildcard if wildcard.starts_with('*') => {
-            hosts.insert(wildcard.to_owned());
+            hosts.lock().insert(wildcard.to_owned());
             send_packet(profile.to_owned(), wildcard.to_owned(), None, true, db_fd)?;
             Verdict::Allow
         }
@@ -369,22 +377,23 @@ pub fn notify_reader(
     term: Arc<AtomicBool>,
     fd: OwnedFd,
     name: String,
-    mut mode: Option<Policy>,
+    mode: Arc<Mutex<Option<Policy>>>,
     network: Option<Policy>,
-    mut allowed: Set<String>,
-    mut denied: Set<String>,
+    allowed: Arc<Mutex<Set<String>>>,
+    denied: Arc<Mutex<Set<String>>>,
     db_fd: Arc<ReentrantMutex<OwnedFd>>,
 ) -> Result<()> {
     // Pre-resolve any hostnames in the allowed set to populate the DNS map.
-    for host in &allowed {
-        learn_hostname(host);
+    // Clone the set first so we don't hold the lock across (blocking) DNS.
+    let hosts: Vec<_> = allowed.lock().iter().cloned().collect();
+    for host in hosts {
+        learn_hostname(&host);
     }
 
     let policy = SeccompPolicy::load(&name);
     let mut allow_calls = Map::<_, Set<_>>::default();
     let mut deny_calls = Map::<_, Set<_>>::default();
     let mut fds = Map::<_, Set<_>>::default();
-    let mut saved = Map::<String, Set<i32>>::default();
     let mut poll_fd = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
 
     while !term.load(Ordering::Relaxed) {
@@ -432,13 +441,13 @@ pub fn notify_reader(
                             let destinations = net_call.destinations(pid, &args, i)?;
                             let has_dns_destination =
                                 destinations.iter().flatten().any(|dest| dest.port() == 53);
+                            let mut observed_resolvers: Vec<IpAddr> = Vec::new();
                             if has_dns_destination {
                                 fds.entry(pid).or_default().insert(net_fd);
 
-                                // Record resolver addresses for future lookups
                                 for dest in destinations.iter().flatten() {
                                     if dest.port() == 53 {
-                                        RESOLVERS.insert(dest.ip());
+                                        observed_resolvers.push(dest.ip());
                                     }
                                 }
                             }
@@ -449,9 +458,14 @@ pub fn notify_reader(
                             if should_inspect_dns && let Some(names) = net_call.names(pid, &args) {
                                 for qname in names {
                                     let qname = qname.trim_end_matches('.').to_lowercase();
-                                    let verdict = if let Some(allowed) =
-                                        host_allowed(&allowed, &denied, &qname, &destinations)
-                                    {
+                                    let value = host_allowed(
+                                        &allowed.lock(),
+                                        &denied.lock(),
+                                        &qname,
+                                        &destinations,
+                                    );
+
+                                    let verdict = if let Some(allowed) = value {
                                         if allowed {
                                             continue;
                                         }
@@ -462,22 +476,18 @@ pub fn notify_reader(
                                             Policy::Disabled => Ok(Verdict::Allow),
                                             Policy::Permissive => Ok(Verdict::Save),
                                             Policy::Notifying => network_notify(
-                                                &name,
-                                                &qname,
-                                                &mut allowed,
-                                                &mut denied,
-                                                &db_fd,
+                                                &name, &qname, &allowed, &denied, &db_fd,
                                             ),
                                         }?
                                     };
 
                                     match verdict {
                                         Verdict::Allow => {
-                                            allowed.insert(qname.clone());
+                                            allowed.lock().insert(qname.clone());
                                             learn_hostname(&qname);
                                         }
                                         Verdict::Save => {
-                                            allowed.insert(qname.clone());
+                                            allowed.lock().insert(qname.clone());
                                             learn_hostname(&qname);
                                             if let Err(e) =
                                                 send_packet(name.clone(), qname, None, true, &db_fd)
@@ -485,7 +495,6 @@ pub fn notify_reader(
                                                 error!("Failed to save to DB: {e}");
                                             }
                                         }
-
                                         Verdict::Deny => {
                                             resp.error = -EPERM;
                                             resp.flags = 0;
@@ -522,7 +531,14 @@ pub fn notify_reader(
 
                             let mut verdict = None;
                             for candidate in &qnames {
-                                match host_allowed(&allowed, &denied, candidate, &[Some(dest)]) {
+                                let value = host_allowed(
+                                    &allowed.lock(),
+                                    &denied.lock(),
+                                    candidate,
+                                    &[Some(dest)],
+                                );
+
+                                match value {
                                     Some(false) => {
                                         verdict = Some(Verdict::Deny);
                                         break;
@@ -535,13 +551,9 @@ pub fn notify_reader(
                             let verdict = match verdict {
                                 Some(verdict) => verdict,
                                 None => match network {
-                                    Policy::Notifying => network_notify(
-                                        &name,
-                                        &qname,
-                                        &mut allowed,
-                                        &mut denied,
-                                        &db_fd,
-                                    )?,
+                                    Policy::Notifying => {
+                                        network_notify(&name, &qname, &allowed, &denied, &db_fd)?
+                                    }
                                     Policy::Enforcing => Verdict::Deny,
                                     Policy::Disabled => Verdict::Allow,
                                     Policy::Permissive => Verdict::Save,
@@ -550,11 +562,11 @@ pub fn notify_reader(
 
                             match verdict {
                                 Verdict::Allow => {
-                                    allowed.insert(qname.clone());
+                                    allowed.lock().insert(qname.clone());
                                     learn_hostname(&qname);
                                 }
                                 Verdict::Save => {
-                                    allowed.insert(qname.clone());
+                                    allowed.lock().insert(qname.clone());
                                     learn_hostname(&qname);
                                     if let Err(e) =
                                         send_packet(name.clone(), qname, None, true, &db_fd)
@@ -567,18 +579,25 @@ pub fn notify_reader(
                                     resp.flags = 0;
                                 }
                             }
+
+                            // Only commit the observed resolvers if the policy allowed this call
+                            if resp.error == 0 {
+                                for ip in observed_resolvers {
+                                    RESOLVERS.insert(ip);
+                                }
+                            }
                             Ok(())
                         };
 
                         if let Err(e) = res() {
                             error!("Failed to parse network call: {e}");
+                            resp.error = -EPERM;
+                            resp.flags = 0;
                         }
                     }
 
                     // Get the name of the binary.
-                    if let Some(mode) = &mut mode
-                        && let Some(exe_path) = exe_path
-                    {
+                    if let Some(exe_path) = exe_path {
                         let path = exe_path.to_string_lossy().into_owned();
 
                         // Perform saved actions if the user has already encountered
@@ -597,10 +616,9 @@ pub fn notify_reader(
                             return;
                         }
 
-                        // Add new values.
-                        if let entry = saved.entry(path.clone()).or_default()
-                            && !entry.contains(&call)
-                        {
+                        let mut current = *mode.lock();
+                        let before = current;
+                        if let Some(m) = current.as_mut() {
                             // If the syscall is already saved for this binary, allow it
                             // without asking, regardless of whether network monitoring is
                             // enabled.
@@ -613,16 +631,14 @@ pub fn notify_reader(
                                 return;
                             }
 
-                            let decision = match *mode {
-                                Policy::Notifying => {
-                                    match notify(&name, call, &exe_path, pid, mode) {
-                                        Ok(verdict) => verdict,
-                                        Err(e) => {
-                                            println!("Failed to notify: {e}");
-                                            Verdict::Allow
-                                        }
+                            let decision = match *m {
+                                Policy::Notifying => match notify(&name, call, &exe_path, pid, m) {
+                                    Ok(verdict) => verdict,
+                                    Err(e) => {
+                                        println!("Failed to notify: {e}");
+                                        Verdict::Allow
                                     }
-                                }
+                                },
                                 Policy::Enforcing => Verdict::Deny,
                                 Policy::Permissive => Verdict::Save,
                                 Policy::Disabled => Verdict::Allow,
@@ -651,6 +667,10 @@ pub fn notify_reader(
                                 }
                             }
                         }
+                        // Propagate a mode change
+                        if current != before {
+                            *mode.lock() = current;
+                        }
                     }
 
                     // If a SECCOMP Policy is installed with a higher precedence than
@@ -661,9 +681,14 @@ pub fn notify_reader(
                     // anything. Chromium/Electron, for some reason, do not use seccomp_api_get
                     // to determine features, but instead send null pointers to test capabilities.
                     // We handle both cases, and only ignore filters that would have actually worked.
-                    if ((call == *PRCTL && args[0] == PR_SET_SECCOMP as u64) || call == *SECCOMP)
-                        && args[2] != 0
-                    {
+                    let seccomp_requested = if call == *PRCTL {
+                        args[0] == PR_SET_SECCOMP as u64 && args[1] != 0
+                    } else if call == *SECCOMP {
+                        args[2] != 0
+                    } else {
+                        false
+                    };
+                    if seccomp_requested {
                         println!("Ignoring SECCOMP request");
                         resp.flags = 0;
 
@@ -718,18 +743,21 @@ fn main() -> Result<()> {
         None
     };
 
-    let allowed: Set<_> = cli
-        .allow_urls
-        .clone()
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-    let denied: Set<_> = cli
-        .deny_urls
-        .clone()
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+    let mode: Arc<Mutex<Option<Policy>>> = Arc::new(Mutex::new(cli.mode));
+    let allowed: Arc<Mutex<Set<String>>> = Arc::new(Mutex::new(
+        cli.allow_urls
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .collect(),
+    ));
+    let denied: Arc<Mutex<Set<String>>> = Arc::new(Mutex::new(
+        cli.deny_urls
+            .clone()
+            .unwrap_or_default()
+            .into_iter()
+            .collect(),
+    ));
 
     // Loop and accept new FDs.
     while !term.load(Ordering::Relaxed) {
@@ -738,14 +766,15 @@ fn main() -> Result<()> {
                 println!("New connection established with {name}!");
                 let term_clone = Arc::clone(&term);
                 let db_clone = Arc::clone(&db_fd);
-                let allow_clone = allowed.clone();
-                let deny_clone = denied.clone();
+                let mode_clone = Arc::clone(&mode);
+                let allow_clone = Arc::clone(&allowed);
+                let deny_clone = Arc::clone(&denied);
                 thread::spawn(move || {
                     notify_reader(
                         term_clone,
                         fd,
                         name,
-                        cli.mode,
+                        mode_clone,
                         cli.network,
                         allow_clone,
                         deny_clone,

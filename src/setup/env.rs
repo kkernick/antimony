@@ -1,6 +1,6 @@
 use crate::{
     fab::{files::localize, localize_home},
-    shared::{env::HOME, profile::files::FILE_MODES},
+    shared::profile::files::FILE_MODES,
 };
 use anyhow::Result;
 use std::env;
@@ -9,10 +9,10 @@ use std::env;
 pub fn setup(args: &mut super::Args) -> Result<()> {
     if let Some(env) = &args.profile.environment {
         for (key, val) in env {
-            let mut val = val.replacen(HOME.as_str(), "/home/antimony", 1);
-            if let Some(env) = val.strip_prefix('$') {
-                val = env::var(env).unwrap_or(val);
-            }
+            let val = val.strip_prefix('$').map_or_else(
+                || val.to_owned(),
+                |name| env::var(name).unwrap_or_else(|_| val.to_owned()),
+            );
             args.handle.args_i(["--setenv", key, &localize_home(&val)]);
         }
     }

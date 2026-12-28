@@ -6,6 +6,7 @@
 
 use antimony::shared::{create_path, which::AntimonyWhich};
 use anyhow::{Result, anyhow};
+use nix::sys::prctl::set_dumpable;
 use spawn::Spawner;
 use std::{
     env,
@@ -19,6 +20,8 @@ use std::{
 use user::{USER, as_effective};
 
 fn main() -> Result<()> {
+    set_dumpable(false)?;
+
     let self_path = PathBuf::from("/usr/share/antimony/utilities/antimony-lockdown");
     let real = USER.real.as_raw();
     let effective = USER.effective.as_raw();

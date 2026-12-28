@@ -14,7 +14,7 @@ use crate::{
 use anyhow::Result;
 use clap::ValueHint;
 use console::{Term, style};
-use std::fs;
+use std::{fs, io};
 use user::as_effective;
 
 #[derive(clap::Args)]
@@ -84,24 +84,35 @@ impl Args {
         } else if self.profile.is_none()
             && let Ok(iter) = fs::read_dir(CACHE_DIR.join("run"))
         {
+            let session: Set<String> =
+                fs::read_dir(RUNTIME_DIR.join("antimony")).map_or_default(|dir| {
+                    dir.filter_map(Result::ok)
+                        .filter_map(|f| f.file_name().into_string().ok())
+                        .collect()
+                });
+
             for hash in iter.filter_map(Result::ok) {
-                let saved: Set<String> = fs::read_dir(hash.path())?
+                let Ok(dir) = fs::read_dir(hash.path()) else {
+                    log::warn!(
+                        "Skipping unreadable cache directory {}",
+                        hash.path().display()
+                    );
+                    continue;
+                };
+                let saved: Set<String> = dir
                     .filter_map(Result::ok)
                     .filter_map(|f| f.file_name().into_string().ok())
                     .collect();
 
-                let session: Set<String> = fs::read_dir(RUNTIME_DIR.join("antimony"))?
-                    .filter_map(Result::ok)
-                    .filter_map(|f| f.file_name().into_string().ok())
-                    .collect();
-
-                as_effective!(Result<()>, {
+                if let Err(e) = as_effective!(Result<(), io::Error>, {
                     for stale in saved.difference(&session) {
                         let cache = CACHE_DIR.join("run").join(stale);
                         remove_directory(cache.as_path())?;
                     }
                     Ok(())
-                })?;
+                }) {
+                    log::warn!("Failed to remove stale cache entries: {e}");
+                }
             }
         }
 

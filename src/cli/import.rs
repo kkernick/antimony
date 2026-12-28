@@ -30,14 +30,15 @@ pub struct Args {
 impl Args {
     pub fn run(self) -> anyhow::Result<()> {
         let import = |src: &Path| -> anyhow::Result<()> {
-            let name = src.to_string_lossy();
             let object = self.object;
             let content = match object {
                 Object::Profile => {
-                    toml::to_string(&store::load::<Profile>(&name, object)?)?.into_bytes()
+                    let profile: Profile = toml::from_str(&fs::read_to_string(src)?)?;
+                    toml::to_string(&profile)?.into_bytes()
                 }
                 Object::Feature => {
-                    toml::to_string(&store::load::<Feature>(&name, object)?)?.into_bytes()
+                    let feature: Feature = toml::from_str(&fs::read_to_string(src)?)?;
+                    toml::to_string(&feature)?.into_bytes()
                 }
                 Object::Seccomp => bitcode::encode(&bitcode::decode::<SeccompPolicy>(
                     fs::read(src)?.as_slice(),

@@ -251,8 +251,8 @@ fn manage_configurations(
                 ConfigMode::Action => {
                     if first {
                         contents.push("\n".into());
-                        first = true;
                     }
+                    first = true;
 
                     contents.push(format!(
                         "[Desktop Action {config}]\n\
@@ -445,10 +445,18 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
     let local = local.join(name);
 
-    if let Err(e) = symlink(antimony, &local)
-        && e.kind() != ErrorKind::AlreadyExists
-    {
-        return Err(e.into());
+    match symlink(antimony, &local) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            let is_ours = fs::read_link(&local).is_ok_and(|dest| dest == Path::new(antimony));
+            if !is_ours {
+                return Err(anyhow::anyhow!(
+                    "{} already exists and is not an Antimony symlink; remove it to integrate",
+                    local.display()
+                ));
+            }
+        }
+        Err(e) => return Err(e.into()),
     }
 
     let local = local.to_string_lossy();

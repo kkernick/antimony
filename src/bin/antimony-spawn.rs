@@ -20,7 +20,7 @@
 //! it runs does, or if it is hit with SIGTERM or SIGINT.
 #![allow(unused_crate_dependencies)]
 
-use antimony::shared::which::AntimonyWhich;
+use antimony::shared::{Set, which::AntimonyWhich};
 use anyhow::Result;
 use clap::{Parser, ValueHint};
 use nix::unistd::chdir;
@@ -111,6 +111,7 @@ fn main() -> Result<()> {
         handle.args_i(passthrough);
     }
     if let Some(fds) = cli.forward_fd {
+        let fds: Set<_> = fds.into_iter().collect();
         for fd in fds {
             handle.fd_i(unsafe { OwnedFd::from_raw_fd(fd) });
         }

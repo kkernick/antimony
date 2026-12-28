@@ -12,7 +12,7 @@ use crate::{
     shared::{
         StaticHash, ThreadSet,
         config::CONFIG_FILE,
-        create_parent, create_path,
+        confined_join, create_parent, create_path,
         env::{AT_HOME, CACHE_DIR, HOME},
         find::{self, WildcardFilter},
         sortvec::SortVec,
@@ -96,13 +96,11 @@ fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
                     u32::from_le_bytes([data[c + 8], data[c + 9], data[c + 10], data[c + 11]])
                         as usize;
                 let ptr = offset + val_idx;
-                let end = data[ptr..]
-                    .iter()
-                    .position(|&b| b == 0)
-                    .map_or(data.len(), |pos| ptr + pos);
-                if let Ok(path) = str::from_utf8(&data[ptr..end])
+                let tail = data.get(ptr..)?;
+                let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
+                if let Ok(path) = str::from_utf8(&tail[..end])
                     && path.starts_with('/')
-                    && let Some(parent) = Path::new(&path).parent()
+                    && let Some(parent) = Path::new(path).parent()
                     && let Ok(canon) = parent.canonicalize()
                     && canon.exists()
                 {
@@ -137,7 +135,7 @@ fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
 /// If the path cannot be resolved, or the file cannot be added to the SOF.
 #[inline]
 pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
-    let sof_path = sof.join(library.trim_prefix("/"));
+    let sof_path = confined_join(sof, library)?;
     create_parent(sof_path.as_path())?;
 
     let path: Cow<'_, Path> = Cow::Owned(PathBuf::from(library));
@@ -161,7 +159,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
         //
         // This reduces redundancy between profiles, and since shared exists
         // in the CACHE_DIR, hard links will work.
-        let shared_path = &cache.join("shared").join(library.trim_prefix('/'));
+        let shared_path = &confined_join(&cache.join("shared"), library)?;
 
         // Copy will always overwrite, so we need to check if it exists
         if !shared_path.exists()

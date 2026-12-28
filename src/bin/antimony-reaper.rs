@@ -59,9 +59,7 @@ fn main() -> Result<()> {
         let set: SortVec<String> = bitcode::decode(&fs::read(filter)?)?;
         let mut filter = Filter::new(Action::Allow)?;
         for blocked in set {
-            if let Err(e) = at_seccomp::from_string(&blocked, &mut filter, Action::Errno(EPERM)) {
-                eprintln!("Malformed SECCOMP rule {blocked}: {e}. Ignoring");
-            }
+            at_seccomp::from_string(&blocked, &mut filter, Action::Errno(EPERM))?;
         }
         handle.seccomp_i(filter);
     }

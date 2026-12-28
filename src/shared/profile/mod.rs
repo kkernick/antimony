@@ -19,7 +19,7 @@ pub mod seccomp;
 use crate::{
     cli,
     shared::{
-        Map, SortVec, edit,
+        Map, Set, SortVec, edit,
         env::HOME,
         extend_option, extend_sortvec, feature,
         profile::{configuration::Configuration, lib::Libraries, ns::Namespaces},
@@ -32,8 +32,32 @@ use bitcode::{Decode, Encode};
 use foldhash::fast::FixedState;
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, env, hash::BuildHasher, io, path::Path};
+use std::{borrow::Cow, cell::RefCell, env, hash::BuildHasher, io, path::Path};
 use thiserror::Error;
+
+thread_local! {
+    /// The chain of profile names currently being resolved via `inherits`.
+    static RESOLVING_INHERITS: RefCell<Set<String>> = RefCell::new(Set::default());
+}
+
+/// Guard that marks a profile name as "being resolved" and removes it on
+/// drop, preventing  cyclic `inherits` chains
+struct InheritsGuard(String);
+impl InheritsGuard {
+    fn new(name: String) -> Self {
+        RESOLVING_INHERITS.with(|r| {
+            r.borrow_mut().insert(name.clone());
+        });
+        Self(name)
+    }
+}
+impl Drop for InheritsGuard {
+    fn drop(&mut self) {
+        RESOLVING_INHERITS.with(|r| {
+            r.borrow_mut().remove(&self.0);
+        });
+    }
+}
 
 /// An error for issues around Profiles.
 #[derive(Debug, Error)]
@@ -335,8 +359,15 @@ impl Profile {
             .take()
             .unwrap_or_else(|| std::iter::once("default").map(String::from).collect());
 
-        for inherit in inherits {
-            p.merge(Self::new(&inherit, None, &None, None, true)?.0)?;
+        // Break cyclic `inherits` chains instead of recursing until the stack
+        // overflows.
+        if RESOLVING_INHERITS.with(|r| r.borrow().contains(name)) {
+            warn!("Cyclic profile inherits detected for {name}; ignoring further inheritance");
+        } else {
+            let _guard = InheritsGuard::new(name.to_owned());
+            for inherit in inherits {
+                p.merge(Self::new(&inherit, None, &None, None, true)?.0)?;
+            }
         }
 
         if let Some(config) = config {

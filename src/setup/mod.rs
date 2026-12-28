@@ -11,11 +11,15 @@ mod seccomp;
 use crate::{
     fab::{POOL, lib::ROOTS},
     shared::{
-        Set, create_path,
+        Map, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
         find::{DirType, recursive_crawl},
         landlock::{LandlockPolicy, RW},
-        profile::Profile,
+        mounted,
+        profile::{
+            Profile,
+            ipc::Portal::{Documents, FileChooser},
+        },
         remove_directory,
         store::mem,
         utility,
@@ -24,7 +28,7 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use heck::ToTitleCase;
-use inotify::{Inotify, WatchDescriptor};
+use inotify::{Inotify, WatchDescriptor, WatchMask};
 use landlock::ruleset::{Filesystem, Flag};
 use log::{info, warn};
 use rayon::prelude::*;
@@ -32,12 +36,13 @@ use spawn::{Spawner, StreamMode};
 use std::{
     borrow::Cow,
     fs,
+    os::fd::OwnedFd,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
     thread::JoinHandle,
 };
 use temp::Temp;
-use user::as_effective;
+use user::{Mode, as_effective};
 
 /// The information passed to the various setup functions.
 struct Args<'a> {
@@ -47,7 +52,7 @@ struct Args<'a> {
     pub name: Cow<'a, str>,
     pub handle: Spawner,
     pub inotify: Inotify,
-    pub watches: Set<WatchDescriptor>,
+    pub watches: Map<WatchDescriptor, &'static str>,
     pub sys_dir: PathBuf,
     pub instance: &'a Temp,
 
@@ -75,7 +80,7 @@ pub struct Info {
     pub sys_dir: PathBuf,
     pub policy: Option<LandlockPolicy>,
     pub monitor: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
-    pub watches: Set<WatchDescriptor>,
+    pub watches: Map<WatchDescriptor, &'static str>,
     pub inotify: Inotify,
 }
 
@@ -92,7 +97,11 @@ pub fn setup<'a>(
         Profile::new(&name, args.profile.take(), &config, Some(args), false)?
     );
 
-    let name_hash = format!("{}-{hash}", if name.len() > 8 { &name[..8] } else { &name });
+    let prefix = name
+        .char_indices()
+        .nth(8)
+        .map_or(&name[..], |(i, _)| &name[..i]);
+    let name_hash = format!("{prefix}-{hash}");
     let mut sys_dir = CACHE_DIR.join("run").join(&name_hash);
     let mut instances = RUNTIME_DIR.join("antimony").join(&name_hash);
     if let Some(libraries) = &mut profile.libraries
@@ -284,8 +293,34 @@ pub fn setup<'a>(
     }
 
     let inotify = Inotify::init()?;
-    let watches = Set::default();
+    let mut watches = Map::default();
     let id = profile.id(&name);
+
+    if !args.dry
+        && let Some(ipc) = &profile.ipc
+        && let Some(dbus) = &ipc.dbus
+        && let Some(portals) = &dbus.portals
+        && [FileChooser, Documents]
+            .iter()
+            .any(|portal| portals.contains(portal))
+        && let mountinfo = fs::File::open("/proc/self/mountinfo")?
+        && !mounted(&mountinfo, &format!("{}/doc", RUNTIME_DIR.display()))?
+    {
+        watches.insert(
+            inotify.watches().add(instance.full(), WatchMask::CREATE)?,
+            "documents",
+        );
+
+        handle.associate(
+            Spawner::abs(utility("ping"))
+                .name("ping")
+                .args(["--instance", &instance.full().to_string_lossy()])
+                .fd_arg("--mountinfo", OwnedFd::from(mountinfo))
+                .mode(Mode::Real)
+                .preserve_env(true)
+                .spawn()?,
+        );
+    }
 
     let mut a = Args {
         profile,

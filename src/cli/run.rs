@@ -1,15 +1,16 @@
 //! Run a profile.
 
 use crate::{
-    cli::{self, Command},
-    fab::localize_home,
+    cli::Command,
+    fab::{localize_home, replace_home_prefix},
     setup::{self, setup},
     shared::{
-        env::{RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
+        atomic_write,
+        env::SESSION_BUS,
         profile::{
             files::FileMode,
             home::{HomeLockPolicy, HomePolicy},
-            ipc::Portal::{self, Documents, FileChooser},
+            ipc::Portal,
             ns::Namespace,
             seccomp::Policy,
         },
@@ -23,10 +24,10 @@ use clap::{Parser, ValueHint};
 use heck::ToTitleCase;
 use nix::{errno::Errno, sys::signal::Signal};
 use spawn::{HandleError, Spawner, StreamMode};
-use std::{borrow::Cow, env, fs, sync::atomic::Ordering, thread, time::Duration};
+use std::{borrow::Cow, env, sync::atomic::Ordering};
 use user::{Mode, as_effective};
 
-#[derive(clap::Args, Default)]
+#[derive(clap::Args, Default, Clone)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Args {
     /// The name of the profile, or a command to sandbox.
@@ -271,16 +272,18 @@ impl Args {
     ///
     /// If the profile could not be run
     fn run_deferred(mut self, refresh: bool) -> Result<()> {
+        let retry = self.clone();
+
         #[cfg(debug_assertions)]
         {
             let info = setup(Cow::Owned(self.name.clone()), &mut self, refresh)?;
-            run(info, &mut self)?;
+            run(info, &mut self, retry)?;
         }
 
         #[cfg(not(debug_assertions))]
         match setup(Cow::Owned(self.name.clone()), &mut self, refresh) {
             Ok(info) => {
-                if let Err(e) = run(info, &mut self) {
+                if let Err(e) = run(info, &mut self, retry) {
                     let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
                     return Err(anyhow!(fail));
@@ -347,20 +350,6 @@ impl Args {
     }
 }
 
-/// Wait for a filesystem to be mounted.
-#[must_use]
-pub fn mounted(path: &str) -> bool {
-    fs::read_to_string("/proc/self/mountinfo").is_ok_and(|file| file.contains(path))
-}
-
-/// Wait for the document portal to be mounted.
-pub fn wait_for_doc() {
-    let doc_path = format!("{}/doc", RUNTIME_DIR.display());
-    while !mounted(&doc_path) {
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// Run the profile.
 ///
 /// ## Errors
@@ -370,13 +359,13 @@ pub fn wait_for_doc() {
     clippy::too_many_lines,
     clippy::unwrap_used
 )]
-pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
+pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
     // Add landlock
     if let Some(policy) = &info.policy {
         let landlock_path = info.sys_dir.join("ll.policy");
         if !landlock_path.exists() {
             let policy_string = bitcode::serialize(&policy)?;
-            as_effective!(fs::write(&landlock_path, policy_string))?;
+            as_effective!(atomic_write(&landlock_path, &policy_string))?;
         }
         #[rustfmt::skip]
         info.handle.args_i([
@@ -427,10 +416,10 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
             && let path = home.path(&info.name)
             && path.exists()
         {
-            info.handle.arg_i(localize_home(&app_path.replacen(
-                path.to_string_lossy().as_ref(),
+            info.handle.arg_i(localize_home(&replace_home_prefix(
+                &app_path,
+                &path.to_string_lossy(),
                 "/home/antimony",
-                1,
             )));
         } else {
             info.handle.arg_i(localize_home(&app_path));
@@ -442,18 +431,6 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
     if args.dry {
         Ok(())
     } else {
-        if let Some(ipc) = &info.profile.ipc
-            && let Some(dbus) = &ipc.dbus
-            && let Some(portals) = &dbus.portals
-            && [FileChooser, Documents]
-                .iter()
-                .any(|portal| portals.contains(portal))
-            && !mounted(&format!("{}/doc", RUNTIME_STR.as_str()))
-        {
-            log::info!("Waiting for document portal");
-            timer!("::wait_document", wait_for_doc());
-        }
-
         if info.profile.lockdown.unwrap_or(false) {
             let fds: Vec<String> = info
                 .handle
@@ -513,7 +490,12 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
                 while !info.watches.is_empty() {
                     let events = info.inotify.read_events_blocking(&mut buffer)?;
                     for event in events {
-                        if info.watches.contains(&event.wd) {
+                        if let Some(watch) = info.watches.get(&event.wd)
+                            && let Some(name) = event.name
+                            && let Some(name) = name.to_str()
+                            && name == *watch
+                        {
+                            println!("{event:?}");
                             info.watches.remove(&event.wd);
                         }
                     }
@@ -574,20 +556,17 @@ pub fn run(mut info: setup::Info, args: &mut Args) -> Result<()> {
                                 .preserve_env(true)
                                 .args(["refresh", &info.name]);
 
-                            if let args = env::args().collect::<Vec<_>>()
-                                && args.len() > 3
-                            {
-                                handle.args_i(&args[3..]);
+                            let cmdline = env::args().collect::<Vec<_>>();
+                            let run_form = cmdline.first().is_some_and(|a| a.ends_with("antimony"))
+                                && cmdline.get(1).is_some_and(|s| s == "run");
+                            if run_form && cmdline.len() > 3 {
+                                handle.args_i(&cmdline[3..]);
                             }
 
                             handle.spawn()?.wait()?;
                         } else if action == "Retry" {
                             user::set(Mode::Real)?;
-                            return cli::run::Args {
-                                name: info.name.clone(),
-                                ..Default::default()
-                            }
-                            .run();
+                            return retry.run();
                         }
                     }
                     return Err(anyhow!("Sandbox terminated!"));

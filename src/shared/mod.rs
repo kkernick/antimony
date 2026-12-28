@@ -23,6 +23,7 @@ use console::Term;
 use dashmap::{DashMap, DashSet};
 use foldhash::fast::{FixedState, FoldHasher};
 use log::{Level, Record};
+use nix::unistd::{Whence, lseek, read};
 use notify::{level_name, level_urgency};
 use spawn::Spawner;
 use std::{
@@ -32,6 +33,7 @@ use std::{
     io::{self, ErrorKind},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    process,
 };
 use user::USER;
 
@@ -92,10 +94,29 @@ pub fn remove_directory<'a>(path: impl Into<&'a Path>) -> Result<bool, io::Error
     }
 }
 
+/// Write `content` to `path` atomically.
+pub fn atomic_write(path: &Path, content: &[u8]) -> Result<(), io::Error> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
+    let tmp = path.with_file_name(format!(
+        "{}.{}.tmp",
+        file_name.to_string_lossy(),
+        process::id()
+    ));
+    fs::write(&tmp, content)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Confirm a simple yes/no question
 #[inline]
 pub fn confirm(question: &str) -> Result<bool, io::Error> {
     let term = Term::stdout();
+    if !term.is_term() {
+        log::warn!("{question}? (y/N): not a terminal; assuming no");
+        return Ok(false);
+    }
     term.write_line(&format!("{question}? (y/N): "))?;
     let response = loop {
         let response = term.read_char()?.to_ascii_lowercase();
@@ -228,11 +249,48 @@ pub fn logger(record: &Record, level: Level) -> bool {
     result.is_ok()
 }
 
+/// Join a user-supplied path onto a base directory
+pub fn confined_join(base: &Path, p: &str) -> Result<PathBuf, io::Error> {
+    let joined = base.join(p.trim_start_matches('/'));
+    let cleaned = path_clean::clean(joined.as_path());
+    if !cleaned.starts_with(base) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("Refused path {p:?}"),
+        ));
+    }
+    Ok(cleaned)
+}
+
 /// Get where direct files should be placed.
 #[inline]
-#[must_use]
-pub fn direct_path(file: &str, sys_dir: &Path) -> PathBuf {
-    sys_dir.join("direct").join(file.trim_prefix('/'))
+pub fn direct_path(file: &str, sys_dir: &Path) -> Result<PathBuf, io::Error> {
+    confined_join(&sys_dir.join("direct"), file)
+}
+
+/// Check whether `path` is a mount point by reading an open mountinfo file.
+///
+/// The file position is rewound before every read, so the same descriptor
+/// can be reused for repeated checks.
+///
+/// ## Errors
+///
+/// If mountinfo cannot be read
+pub fn mounted(file: &fs::File, path: &str) -> anyhow::Result<bool> {
+    lseek(file, 0, Whence::SeekSet)?;
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = read(file, &mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let mounts = String::from_utf8(buf)?;
+    Ok(mounts
+        .lines()
+        .any(|line| line.split_whitespace().nth(4) == Some(path)))
 }
 
 #[cfg(debug_assertions)]

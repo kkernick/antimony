@@ -33,7 +33,9 @@ type Table = Map<String, Vec<u8>>;
 
 #[inline]
 pub fn flush() {
-    let _ = CACHE_STORE.borrow().flush();
+    if let Err(e) = CACHE_STORE.borrow().flush() {
+        log::warn!("Failed to flush cache: {e}");
+    }
 }
 
 /// The cache store.
@@ -50,18 +52,6 @@ pub struct Store {
 
     /// The actual store
     backend: Box<dyn BackingStore + Send + Sync>,
-
-    /// Whether we act as a read cache on top of a write cache.
-    ///
-    /// Effectively, the bool controls whether profiles are allowed
-    /// to read from disk. For refreshing, we want to recreate all
-    /// definitions, so disallow reading to disk by setting this to
-    /// false.
-    ///
-    /// For regular profile running, we want to fetch from disk if
-    /// the record isn't in the cache, but then store it in memory
-    /// and use the cached copy on subsequent reads.
-    read: bool,
 }
 impl Store {
     /// Construct a new Memory Store
@@ -70,12 +60,11 @@ impl Store {
     /// memory, with an explicit call to `Store::flush()` required to write to the
     /// underlying disk.
     ///
-    /// It can *also* act as a read-cache. Though this depends on correctly setting
-    /// the read argument. When read is true, get/fetch will query the cache, and
-    /// if it's empty will fetch from disk and load that data into memory. If read
-    /// is false, only memory is checked.
+    /// It can *also* act as a read-cache. Whether reads fall through to the
+    /// underlying backend is controlled live by `super::cache_read`, so a
+    /// refresh can disable disk reads without re-initializing the store.
     #[must_use]
-    pub fn new(name: &str, backend: Box<dyn BackingStore + Send + Sync>, read: bool) -> Self {
+    pub fn new(name: &str, backend: Box<dyn BackingStore + Send + Sync>) -> Self {
         if MEM_STORE.get(name).is_none() {
             let db = MEM_STORE.insert(name.to_owned(), DashMap::default());
             for object in super::OBJECTS {
@@ -85,7 +74,6 @@ impl Store {
         Self {
             name: name.to_owned(),
             backend,
-            read,
         }
     }
 
@@ -124,7 +112,7 @@ impl super::BackingStore for Store {
             && let Some(value) = db.entry(object).or_default().get(name)
         {
             Ok(value.clone())
-        } else if self.read
+        } else if super::cache_read()
             && let Ok(bytes) = self.backend.bytes(name, object)
         {
             self.dump(name, object, &bytes)?;
@@ -137,7 +125,7 @@ impl super::BackingStore for Store {
     fn get(&self, object: Object) -> Result<Set<String>, super::Error> {
         MEM_STORE.get(&self.name).map_or_else(
             || {
-                if self.read
+                if super::cache_read()
                     && let Ok(disk) = self.backend.get(object)
                 {
                     Ok(disk)
@@ -161,7 +149,6 @@ impl super::BackingStore for Store {
     ) -> Result<(), super::Error> {
         entries
             .iter()
-            .filter(|(name, _)| !self.exists(name, object))
             .try_for_each(|(name, content)| self.dump(name, object, content))
     }
 
@@ -183,7 +170,7 @@ impl super::BackingStore for Store {
         {
             true
         } else {
-            !self.read && self.backend.exists(name, object)
+            !super::cache_read() && self.backend.exists(name, object)
         }
     }
 

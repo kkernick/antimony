@@ -6,7 +6,7 @@
 
 use crate::{
     fab::{POOL, POOL_INIT},
-    shared::{Map, Set, create_parent, store::Object},
+    shared::{Map, Set, confined_join, create_parent, store::Object},
 };
 use rayon::prelude::*;
 use std::{
@@ -33,9 +33,9 @@ impl Store {
 
     /// Get the path to an object
     #[inline]
-    fn path(&self, name: &str, object: Object) -> PathBuf {
-        PathBuf::from(format!("{}/{}/{}", self.path, object.name(), name))
-            .with_extension(object.extension())
+    fn path(&self, name: &str, object: Object) -> Result<PathBuf, super::Error> {
+        let base = PathBuf::from(format!("{}/{}", self.path, object.name()));
+        Ok(confined_join(&base, name)?.with_extension(object.extension()))
     }
 
     /// Get the path of a category of object
@@ -45,14 +45,16 @@ impl Store {
     }
 }
 impl super::BackingStore for Store {
+    /// Fetch an object as a string.
     #[inline]
     fn fetch(&self, name: &str, object: Object) -> Result<String, super::Error> {
-        Ok(fs::read_to_string(self.path(name, object))?)
+        Ok(fs::read_to_string(self.path(name, object)?)?)
     }
 
+    /// Fetch an object as raw bytes.
     #[inline]
     fn bytes(&self, name: &str, object: Object) -> Result<Vec<u8>, super::Error> {
-        Ok(fs::read(self.path(name, object))?)
+        Ok(fs::read(self.path(name, object)?)?)
     }
 
     #[inline]
@@ -91,24 +93,28 @@ impl super::BackingStore for Store {
         }
     }
 
+    /// Store bytes into the data-store with the given name.
     #[inline]
-    fn dump(&self, name: &str, object: Object, content: &[u8]) -> Result<(), super::Error> {
+    fn dump(&self, name: &str, object: super::Object, content: &[u8]) -> Result<(), super::Error> {
         as_effective!(Result<(), super::Error>, {
-            let path = self.path(name, object);
+            let path = self.path(name, object)?;
             create_parent(path.as_path())?;
             File::create(path)?.write_all(content)?;
             Ok(())
         })
     }
 
+    /// Check if an object exists.
     #[inline]
-    fn exists(&self, name: &str, object: Object) -> bool {
-        self.path(name, object).exists()
+    fn exists(&self, name: &str, object: super::Object) -> bool {
+        self.path(name, object).is_ok_and(|path| path.exists())
     }
 
+    /// Remove an object from the data-store
     #[inline]
-    fn remove(&self, name: &str, object: Object) -> Result<(), super::Error> {
-        as_effective!({ fs::remove_file(self.path(name, object)) })?;
+    fn remove(&self, name: &str, object: super::Object) -> Result<(), super::Error> {
+        let path = self.path(name, object)?;
+        as_effective!({ fs::remove_file(path) })?;
         Ok(())
     }
 

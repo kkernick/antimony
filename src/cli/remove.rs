@@ -73,18 +73,24 @@ impl Args {
             let system: Set<_> = SYSTEM_STORE.borrow().get(table)?.into_iter().collect();
 
             for thing in user.intersection(&system) {
-                let user = USER_STORE.borrow().fetch(thing, table)?;
-                let system = SYSTEM_STORE.borrow().fetch(thing, table)?;
+                let result = (|| -> Result<()> {
+                    let user = USER_STORE.borrow().fetch(thing, table)?;
+                    let system = SYSTEM_STORE.borrow().fetch(thing, table)?;
 
-                let identical = if self.feature {
-                    toml::from_str::<Feature>(&user)? == toml::from_str::<Feature>(&system)?
-                } else {
-                    toml::from_str::<Profile>(&user)? == toml::from_str::<Profile>(&system)?
-                };
+                    let identical = if self.feature {
+                        toml::from_str::<Feature>(&user)? == toml::from_str::<Feature>(&system)?
+                    } else {
+                        toml::from_str::<Profile>(&user)? == toml::from_str::<Profile>(&system)?
+                    };
 
-                if identical {
-                    println!("Removing redundant {kind}: {thing}");
-                    USER_STORE.borrow().remove(thing, table)?;
+                    if identical {
+                        println!("Removing redundant {kind}: {thing}");
+                        USER_STORE.borrow().remove(thing, table)?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = result {
+                    log::warn!("Skipping {thing}: {e}");
                 }
             }
         }

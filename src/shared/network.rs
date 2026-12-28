@@ -19,11 +19,11 @@ use nix::{
 use std::{
     ffi::CStr,
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom},
     mem,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket},
     ptr,
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
     time::Duration,
 };
 
@@ -363,10 +363,15 @@ fn read_dns_name(buf: &[u8], pos: &mut usize) -> Option<String> {
     let mut labels = Vec::new();
     let mut return_pos = None;
     let mut cur = *pos;
+    let mut pointers = 0usize;
 
     loop {
         let len = *buf.get(cur)? as usize;
         if len & 0xC0 == 0xC0 {
+            pointers = pointers.saturating_add(1);
+            if pointers > 128 {
+                return None;
+            }
             let second = *buf.get(cur.checked_add(1)?)? as usize;
             let ptr = (len & 0x3F).checked_mul(256)?.checked_add(second)?;
             return_pos.get_or_insert(cur.checked_add(2)?);
@@ -458,11 +463,23 @@ fn parse_ptr_response(response: &[u8]) -> Option<String> {
     None
 }
 
+/// Cached, connected resolver sockets, keyed by resolver address.
+static RESOLVER_SOCKETS: LazyLock<ThreadMap<IpAddr, Arc<UdpSocket>>> =
+    LazyLock::new(ThreadMap::default);
+
 /// Send a DNS query to a resolver and return the response.
 fn query_resolver(addr: SocketAddr, query: &[u8]) -> Result<Vec<u8>> {
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.set_read_timeout(Some(Duration::from_secs(1)))?;
-    socket.connect(addr)?;
+    let socket = {
+        let cached = RESOLVER_SOCKETS.entry(addr.ip()).or_try_insert_with(
+            || -> io::Result<Arc<UdpSocket>> {
+                let socket = UdpSocket::bind("0.0.0.0:0")?;
+                socket.set_read_timeout(Some(Duration::from_secs(1)))?;
+                socket.connect(addr)?;
+                Ok(Arc::new(socket))
+            },
+        )?;
+        Arc::clone(cached.value())
+    };
     socket.send(query)?;
     let mut buf = vec![0u8; MAX_PACKET];
     let n = socket.recv(&mut buf)?;
@@ -687,7 +704,11 @@ pub fn split_rule(entry: &str) -> (&str, &str) {
                 || addr.contains('*')
                 || addr.split_once('/').is_some_and(|(n, p)| {
                     n.parse::<IpAddr>().is_ok() && p.parse::<u8>().is_ok()
-                }) =>
+                })
+                || (entry.matches(':').count() == 1
+                    && addr
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*'))) =>
         {
             (addr, port)
         }

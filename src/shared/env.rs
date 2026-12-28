@@ -12,13 +12,17 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-use user::{USER, as_effective};
+use user::{SETUID, USER, as_effective};
 use which::which;
 
 /// Antimony's home folder is where configuration/caches are stored
 pub static AT_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-    let path =
-        PathBuf::from(env::var("AT_HOME").unwrap_or_else(|_| "/usr/share/antimony".to_owned()));
+    let path = if !*SETUID && let Ok(path) = env::var("AT_HOME") {
+        PathBuf::from(path)
+    } else {
+        PathBuf::from("/usr/share/antimony".to_owned())
+    };
+
     if !path.starts_with("/usr/") {
         warn!(
             "AT_HOME is not in /usr. If AT_HOME does not exist on the same partition \

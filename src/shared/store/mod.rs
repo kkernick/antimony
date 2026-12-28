@@ -22,6 +22,11 @@ use thiserror::Error;
 
 pub static CACHE: Mutex<Option<bool>> = Mutex::new(None);
 
+/// Whether the cache store should read through to disk.
+pub fn cache_read() -> bool {
+    CACHE.lock().unwrap_or(true)
+}
+
 pub struct Store {
     /// The underlying store we're pointing to.
     backing: Box<dyn BackingStore + Send + Sync>,
@@ -40,10 +45,9 @@ impl Store {
                 let cache: Box<dyn BackingStore + Send + Sync> =
                     Box::new(file::Store::new(&format!("{}", CACHE_DIR.display())));
 
-                let value = *CACHE.lock();
-                if let Some(read) = value {
+                if CACHE.lock().is_some() {
                     let name = format!("{}_cache", t.name());
-                    Box::new(mem::Store::new(&name, cache, read))
+                    Box::new(mem::Store::new(&name, cache))
                 } else {
                     cache
                 }

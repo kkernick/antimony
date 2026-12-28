@@ -5,7 +5,14 @@ use antimony::fab::lib::add_sof;
 use anyhow::{Result, anyhow};
 use nix::unistd::Uid;
 use rayon::prelude::*;
-use std::{collections::VecDeque, env, fs::metadata, os::unix::fs::MetadataExt, path::PathBuf};
+use std::{
+    collections::VecDeque,
+    env,
+    fs::metadata,
+    os::unix::fs::MetadataExt,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 fn main() -> Result<()> {
     let antimony = metadata("/usr/bin/antimony")?.uid();
@@ -20,11 +27,19 @@ fn main() -> Result<()> {
     {
         let sof = PathBuf::from(sof);
         let cache = PathBuf::from(cache);
+        // Track failures so an incomplete SOF is surfaced to the caller
+        // (`write_sof` checks the exit code) rather than silently yielding a
+        // sandbox that is missing libraries.
+        let failed = AtomicBool::new(false);
         args.par_iter().for_each(|lib| {
             if let Err(e) = add_sof(&sof, lib, &cache) {
                 eprintln!("Failed to add {} to SOF: {e}", lib.as_str());
+                failed.store(true, Ordering::Relaxed);
             }
         });
+        if failed.load(Ordering::Relaxed) {
+            return Err(anyhow!("Failed to populate the SOF"));
+        }
         Ok(())
     } else {
         Err(anyhow!(

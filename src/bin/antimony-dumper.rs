@@ -103,7 +103,7 @@ pub struct AttachArgs {
 ///
 /// ## Errors
 /// If fetching the memory map of the process fails, or it can not be read.
-pub fn collect_paths(pid: u32, args: &[u64; 6]) -> Result<Vec<String>> {
+pub fn collect_paths(pid: u32, args: &[u64]) -> Result<Vec<String>> {
     let path = PathBuf::from(format!("/proc/{pid}/mem"));
     let mut mem_file = File::open(path)?;
     let mut ret = Vec::new();
@@ -130,6 +130,14 @@ pub fn collect_paths(pid: u32, args: &[u64; 6]) -> Result<Vec<String>> {
     }
 
     Ok(ret)
+}
+
+/// Replace control characters so a traced process cannot inject terminal escape
+/// sequences into the operator's terminal via the paths it causes us to print.
+fn sanitize(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 /// Listen on the Kernel FD and find paths.
@@ -164,12 +172,18 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                         return;
                     }
 
+                    // For execve, only the first argument is the pathname; the
+                    // remainder are pointer arrays (argv/envp) that would be
+                    // misread as strings.
+                    let is_execve = call == get_num("execve").unwrap();
+                    let args_slice: &[u64] = if is_execve { &args[..1] } else { &args };
+
                     if (filter.is_empty() || filter.contains(&call))
-                        && let Ok(paths) = collect_paths(pid, &args)
+                        && let Ok(paths) = collect_paths(pid, args_slice)
                         && !paths.is_empty()
                     {
-                        if call == get_num("execve").unwrap() && !in_bin(&paths[0]) {
-                            println!("{}", paths[0]);
+                        if is_execve && !in_bin(&paths[0]) {
+                            println!("{}", sanitize(&paths[0]));
                             term.store(true, Ordering::Relaxed);
                             let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
                             resp.error = -EPERM;
@@ -180,11 +194,12 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                         let mut local_found = found.entry(pid).or_default();
                         for path in paths {
                             if !local_found.contains(&path) {
+                                let safe = sanitize(&path);
                                 info!(
-                                    "{} => {path}",
+                                    "{} => {safe}",
                                     Syscall::get_name(call).unwrap_or_else(|_| format!("{call}"))
                                 );
-                                println!("{path}");
+                                println!("{safe}");
                                 local_found.push(path);
                             }
                         }
@@ -195,10 +210,19 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     resp.flags = 1;
 
                     // Ignore SECCOMP.
-                    if ((call == get_num("prctl").unwrap() && args[0] == PR_SET_SECCOMP as u64)
-                        || call == get_num("seccomp").unwrap())
-                        && args[2] != 0
-                    {
+                    //
+                    // For prctl(PR_SET_SECCOMP, mode), the mode is args[1] (the
+                    // kernel ignores any third argument); for the seccomp(2)
+                    // syscall, the filter pointer is args[2]. Checking args[2]
+                    // for both would miss prctl-based filter installation.
+                    let seccomp_requested = if call == get_num("prctl").unwrap() {
+                        args[0] == PR_SET_SECCOMP as u64 && args[1] != 0
+                    } else if call == get_num("seccomp").unwrap() {
+                        args[2] != 0
+                    } else {
+                        false
+                    };
+                    if seccomp_requested {
                         resp.flags = 0;
                     }
                 });

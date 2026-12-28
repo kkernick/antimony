@@ -6,11 +6,14 @@ use crate::{
     },
     setup::seccomp,
     shared::{
-        create_parent, create_path,
+        atomic_write, create_parent, create_path,
         env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
         landlock::{LandlockPolicy, RW},
         profile::{
-            ipc::{DBus, Portal},
+            ipc::{
+                DBus,
+                Portal::{self, Documents, FileChooser},
+            },
             ns::Namespace,
         },
         utility,
@@ -123,7 +126,7 @@ pub fn run(
 
             let policy_string = bitcode::serialize(&policy)?;
             if !Path::new(&landlock_path).exists() {
-                as_effective!(fs::write(&landlock_path, policy_string))?;
+                as_effective!(atomic_write(&landlock_path, &policy_string))?;
             }
         }
 
@@ -361,7 +364,6 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
 
         #[rustfmt::skip]
         args.handle.args_i([
-            "--bind", &format!("{runtime}/doc"), &format!("{runtime}/doc"),
             "--ro-bind", "/run/dbus", "/run/dbus",
             "--setenv", "DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str(),
             "--ro-bind", &format!("{instance_dir_str}/.flatpak-info"), "/.flatpak-info",
@@ -397,6 +399,18 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     if let Some(dbus) = &ipc.dbus {
         let (proxy, post) = timer!("::proxy_run", run(dbus, args.instance, info, id,))?;
 
+        if let Some(portals) = &dbus.portals
+            && [FileChooser, Documents]
+                .iter()
+                .any(|portal| portals.contains(portal))
+        {
+            args.handle.args_i([
+                "--bind",
+                &format!("{runtime}/doc"),
+                &format!("{runtime}/doc"),
+            ]);
+        }
+
         if !args.run.dry {
             if args.profile.seccomp.is_some() {
                 let network = ipc.network.as_ref().map_or((None, None, None), |network| {
@@ -427,6 +441,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                 args.inotify
                     .watches()
                     .add(instance_dir.join("proxy"), WatchMask::CREATE)?,
+                "bus",
             );
 
             args.handle.associate(proxy.args(post).spawn()?);
