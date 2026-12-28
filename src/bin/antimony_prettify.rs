@@ -1,11 +1,10 @@
 //! Generate shell completions for Antimony.
 #![allow(unused_crate_dependencies)]
 
-use std::{env, fs};
-
 use antimony::shared::{feature::Feature, profile::Profile};
 use nix::unistd::chdir;
 use spawn::Spawner;
+use std::{env, fs};
 
 fn main() -> anyhow::Result<()> {
     let root = Spawner::new("git")?

@@ -39,7 +39,7 @@ use wayrs_client::Connection;
 use wayrs_protocols::security_context_v1::WpSecurityContextManagerV1;
 
 /// Get the Spawner used to run Proxy.
-#[allow(clippy::ref_option, clippy::too_many_lines)]
+#[allow(clippy::too_many_lines)]
 pub fn run(
     profile: &Profile,
     instance: &Temp,

@@ -3,6 +3,7 @@
 //! This implementation of `spawn::Which` uses Antimony's caching framework
 //! to resolve frequently called items (Such as ldd)
 
+use crate::shared::cache::{self, CacheStatic};
 use dashmap::DashMap;
 use spawn::WhichError;
 use std::{
@@ -11,8 +12,6 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-
-use crate::shared::cache::{self, CacheStatic};
 
 /// The User's PATH variable, removing ~/.local/bin to prevent
 /// Antimony from using itself when a profile has been integrated.

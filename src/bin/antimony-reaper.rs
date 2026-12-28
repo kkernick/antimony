@@ -1,7 +1,7 @@
 //! Enforces policies; reaps children.
 #![allow(unused_crate_dependencies)]
 
-use antimony::shared::{ landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
+use antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
 use anyhow::{Result, bail};
 use clap::{Parser, ValueHint};
 use nix::{
@@ -23,7 +23,6 @@ use std::{
 #[command(name = "Reaper")]
 #[command(version)]
 #[command(about = "Enforces policies; reaps children")]
-#[allow(clippy::struct_excessive_bools)]
 pub struct Cli {
     /// The command to run.
     #[arg(value_hint = ValueHint::CommandName)]

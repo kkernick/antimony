@@ -302,10 +302,10 @@ pub fn setup<'a>(
         monitor: None,
     };
 
-    timer!("::proxy", ipc::setup(&mut a))?;
     let home = timer!("::home", home::setup(&mut a))?;
     timer!("::env", env::setup(&mut a))?;
     timer!("::fab", fab::setup(&mut a))?;
+    timer!("::proxy", ipc::setup(&mut a))?;
     timer!("::file", files::setup(&mut a))?;
 
     // The packet-reader thread holds its own copy of the flag, so we only need to

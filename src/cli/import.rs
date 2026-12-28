@@ -20,8 +20,8 @@ pub struct Args {
     name: String,
 
     /// What kind of object to export. Defaults to Profile
-    #[arg(short, long)]
-    object: Option<Object>,
+    #[arg(short, long, default_value = "profile")]
+    object: Object,
 
     /// Target the system set rather than the user set.
     #[arg(short, long)]
@@ -31,7 +31,7 @@ impl Args {
     pub fn run(self) -> anyhow::Result<()> {
         let import = |src: &Path| -> anyhow::Result<()> {
             let name = src.to_string_lossy();
-            let object = self.object.unwrap_or(Object::Profile);
+            let object = self.object;
             let content = match object {
                 Object::Profile => {
                     toml::to_string(&store::load::<Profile>(&name, object)?)?.into_bytes()

@@ -21,7 +21,6 @@ use antimony::{
     },
 };
 use anyhow::{Result, anyhow};
-use caps::Capability;
 use clap::{Parser, Subcommand, ValueHint};
 use inotify::{Inotify, WatchMask};
 use log::info;
@@ -67,7 +66,7 @@ pub enum Command {
     Attach(AttachArgs),
 }
 
-#[derive(clap::Args, Default, Clone)]
+#[derive(clap::Args)]
 pub struct RunArgs {
     /// The path to the binary to monitor
     #[arg(long, value_hint = ValueHint::CommandName)]
@@ -82,7 +81,7 @@ pub struct RunArgs {
     filter: Option<Vec<String>>,
 }
 
-#[derive(clap::Args, Default, Clone)]
+#[derive(clap::Args)]
 pub struct AttachArgs {
     /// The path to the socket established by `run`.
     socket: String,
@@ -268,8 +267,7 @@ pub fn runner(args: RunArgs) -> Result<()> {
     let monitor = Spawner::abs(utility("dumper"))
         .args(["attach", &sock_str])
         .preserve_env(true)
-        .new_privileges(true)
-        .cap(Capability::CAP_SYS_PTRACE);
+        .new_privileges(true);
 
     if let Some(filter) = args.filter {
         filter

@@ -18,12 +18,20 @@ pub struct Libraries {
 
     /// Directories and Wildcards matching directories.
     pub directories: Option<SortVec<String>>,
+
+    /// Scan the profile's home folder, if it exists, for libraries.
+    /// Useful if your application installs binaries in its home
+    /// (For compilers and launchers)
+    pub scan_home: Option<bool>,
 }
 impl Libraries {
     /// Merge two file set together.
     pub fn merge(&mut self, libraries: Self) {
         if self.no_sof.is_none() {
             self.no_sof = libraries.no_sof;
+        }
+        if self.scan_home.is_none() {
+            self.scan_home = libraries.scan_home;
         }
 
         extend_sortvec(&mut self.roots, libraries.roots);
@@ -52,8 +60,11 @@ impl Libraries {
                 .get_or_insert_default()
                 .merge(roots.into());
         }
-        if args.no_sof {
-            ret.get_or_insert_default().no_sof = Some(true);
+        if let Some(v) = args.no_sof {
+            ret.get_or_insert_default().no_sof = Some(v);
+        }
+        if let Some(v) = args.scan_home {
+            ret.get_or_insert_default().scan_home = Some(v);
         }
         ret
     }

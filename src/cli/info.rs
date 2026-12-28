@@ -26,8 +26,8 @@ pub struct Args {
     name: Option<String>,
 
     /// Target the feature set rather than the profile set.
-    #[arg(short, long)]
-    pub object: Option<Object>,
+    #[arg(short, long, default_value = "profile")]
+    pub object: Object,
 
     /// Display the difference between system and user profiles.
     #[arg(short, long)]
@@ -45,7 +45,7 @@ pub struct Args {
 impl Args {
     #[allow(clippy::too_many_lines)]
     pub fn run(self) -> Result<()> {
-        let object = self.object.unwrap_or(Object::Profile);
+        let object = self.object;
 
         if self.landlock {
             let msg = |supported: bool, name: &str, at: &str, dt: &str| {

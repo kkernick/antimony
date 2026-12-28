@@ -4,9 +4,7 @@
 
 use crate::{
     fab::{
-        ELF_MAGIC, FabInfo, elf_filter, get_cache, in_lib,
-        lib::{self, ROOTS},
-        localize_path, write_cache,
+        ELF_MAGIC, FabInfo, elf_filter, get_cache, in_lib, lib::ROOTS, localize_path, write_cache,
     },
     shared::{
         Map, Set, ThreadSet, direct_path,
@@ -661,7 +659,6 @@ pub fn mount_host(
     clippy::unwrap_used,
     reason = "The unwrapped Arc is only used in a scoped Rayon iterator."
 )]
-#[allow(clippy::too_many_lines)]
 pub fn fabricate(info: &mut FabInfo) -> Result<()> {
     let mut binaries = info.profile.binaries.clone().unwrap_or_default();
     let mut directories: SortVec<_> = BINARY_ROOTS.iter().map(ToString::to_string).collect();
@@ -735,14 +732,6 @@ pub fn fabricate(info: &mut FabInfo) -> Result<()> {
                     policy.update(link, *RX);
                     policy.update(src, *RX);
                 }
-            }
-        }
-
-        if let Some(home) = &info.profile.home {
-            let home_dir = home.path(info.name);
-            if home_dir.exists() {
-                let home_str = home_dir.to_string_lossy();
-                lib::DIRS.insert(home_str.into_owned());
             }
         }
 

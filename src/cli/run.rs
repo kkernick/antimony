@@ -1,5 +1,4 @@
 //! Run a profile.
-#![allow(clippy::missing_errors_doc)]
 
 use crate::{
     cli::{self, Command},
@@ -68,11 +67,11 @@ pub struct Args {
     pub dir: Option<String>,
 
     /// Run in lockdown mode
-    #[arg(long, env = "AT_LOCKDOWN")]
+    #[arg(long, env = "AT_LOCKDOWN", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub lockdown: Option<bool>,
 
     /// Run with landlock mode
-    #[arg(long, env = "AT_LANDLOCK")]
+    #[arg(long, env = "AT_LANDLOCK", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub landlock: Option<bool>,
 
     /// Use a configuration within the profile.
@@ -80,15 +79,15 @@ pub struct Args {
     pub config: Option<String>,
 
     /// Additional features.
-    #[arg(long, alias = "feature", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "feature", value_delimiter = ' ', num_args = 1..)]
     pub features: Option<Vec<String>>,
 
     /// Conflicting features
-    #[arg(long, alias = "conflict", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "conflict", value_delimiter = ' ', num_args = 1..)]
     pub conflicts: Option<Vec<String>>,
 
     /// Additional inheritance.
-    #[arg(long, alias = "inherit", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
+    #[arg(long, visible_alias = "inherit", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
     pub inherits: Option<Vec<String>>,
 
     /// Override the home policy
@@ -104,7 +103,7 @@ pub struct Args {
     pub home_path: Option<String>,
 
     /// Override the home lock
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub home_lock: Option<bool>,
 
     /// Override the home lock policy
@@ -116,72 +115,72 @@ pub struct Args {
     pub seccomp: Option<Policy>,
 
     /// SECCOMP allow rules
-    #[arg(long, alias = "seccomp-allow", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "seccomp-allow", value_delimiter = ' ', num_args = 1..)]
     pub seccomp_allowed: Option<Vec<String>>,
 
     /// SECCOMP deny rules
-    #[arg(long, alias = "seccomp-deny", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "seccomp-deny", value_delimiter = ' ', num_args = 1..)]
     pub seccomp_denied: Option<Vec<String>>,
 
     /// Disable the layer-2 SECCOMP filter
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub no_internal_filter: Option<bool>,
 
     /// Add portals
-    #[arg(long, alias = "portal", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "portal", value_delimiter = ' ', num_args = 1..)]
     pub portals: Option<Vec<Portal>>,
 
     /// Add busses the sandbox can see.
-    #[arg(long, alias = "see", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "see", value_delimiter = ' ', num_args = 1..)]
     pub sees: Option<Vec<String>>,
 
     /// Add busses the sandbox can talk to.
-    #[arg(long, alias = "talk", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "talk", value_delimiter = ' ', num_args = 1..)]
     pub talks: Option<Vec<String>>,
 
     /// Add busses the sandbox owns.
-    #[arg(long, alias = "own", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "own", value_delimiter = ' ', num_args = 1..)]
     pub owns: Option<Vec<String>>,
 
     /// Add busses the sandbox can call.
-    #[arg(long, alias = "call", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "call", value_delimiter = ' ', num_args = 1..)]
     pub calls: Option<Vec<String>>,
 
     /// Additional sockets the sandbox is allowed to connect to.
-    #[arg(long, alias = "socket", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "socket", value_delimiter = ' ', num_args = 1..)]
     pub sockets: Option<Vec<String>>,
 
     /// Ports the sandbox should be allowed to bind to
-    #[arg(long, alias = "bind", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "bind", value_delimiter = ' ', num_args = 1.., value_name = "PORT")]
     pub binds: Option<Vec<u16>>,
 
     /// Ports the sandbox should be allowed to connect to
-    #[arg(long, alias = "connect", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "connect", value_delimiter = ' ', num_args = 1.., value_name = "PORT")]
     pub connects: Option<Vec<u16>>,
 
     /// Disable all IPC. This overrules all other IPC settings.
-    #[arg(long)]
-    pub disable_ipc: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub disable_ipc: Option<bool>,
 
     /// Disable Flatpak compat; this is usually needed to make programs use Portals.
-    #[arg(long)]
-    pub no_flatpak: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub no_flatpak: Option<bool>,
 
     /// Provide the system bus.
-    #[arg(long)]
-    pub system_bus: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub system_bus: Option<bool>,
 
     /// Provide the user bus. xdg-dbus-proxy is not run.
-    #[arg(long)]
-    pub user_bus: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub user_bus: Option<bool>,
 
     /// Provide a security-context-mediated wayland socket.
-    #[arg(long)]
-    pub wayland: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub wayland: Option<bool>,
 
     /// Harden the proxy sandbox.
-    #[arg(long, env = "AT_HARDEN_IPC")]
-    pub harden_ipc: bool,
+    #[arg(long, env = "AT_HARDEN_IPC", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub harden_ipc: Option<bool>,
 
     /// Use SECCOMP to monitor the network
     #[arg(long)]
@@ -206,11 +205,11 @@ pub struct Args {
     pub rw: Option<Vec<String>>,
 
     /// Add symlinks in SRC=DST syntax
-    #[arg(long, alias = "link", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "link", value_delimiter = ' ', num_args = 1.., value_name = "SRC=DST")]
     pub links: Option<Vec<String>>,
 
     /// Add symlinks in SRC=DST syntax
-    #[arg(long, alias = "overlay", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "overlay", value_delimiter = ' ', num_args = 1.., value_name = "SRC=DST")]
     pub overlays: Option<Vec<String>>,
 
     /// Add temporary directories.
@@ -218,27 +217,31 @@ pub struct Args {
     pub temp: Option<Vec<String>>,
 
     /// Add binaries
-    #[arg(long, alias = "binary", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
+    #[arg(long, visible_alias = "binary", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
     pub binaries: Option<Vec<String>>,
 
     /// Add libraries
-    #[arg(long, alias = "library", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "library", value_delimiter = ' ', num_args = 1..)]
     pub libraries: Option<Vec<String>>,
 
     /// Add library directories
-    #[arg(long, alias = "directory", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::DirPath)]
+    #[arg(long, visible_alias = "directory", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::DirPath)]
     pub directories: Option<Vec<String>>,
 
     /// Add library roots
-    #[arg(long, alias = "root", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::DirPath)]
+    #[arg(long, visible_alias = "root", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::DirPath)]
     pub roots: Option<Vec<String>>,
 
     /// Disable the SOF and mount the system libraries directly.
-    #[arg(long)]
-    pub no_sof: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub no_sof: Option<bool>,
+
+    /// Scan profile home for libraries
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
+    pub scan_home: Option<bool>,
 
     /// Add devices
-    #[arg(long, alias = "device", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "device", value_delimiter = ' ', num_args = 1..)]
     pub devices: Option<Vec<String>>,
 
     /// Namespaces shared from the host
@@ -250,19 +253,19 @@ pub struct Args {
     pub permitted_ns: Option<Vec<Namespace>>,
 
     /// Add environment variables in KEY=VALUE syntax
-    #[arg(long, alias = "env", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "env", value_delimiter = ' ', num_args = 1.., value_name = "KEY=VALUE")]
     pub envs: Option<Vec<String>>,
 
     /// Preserve the environment. Explicit --env will overwrite existing values
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_name = "BOOL")]
     pub preserve_env: Option<bool>,
 
     /// Arguments to pass to bubblewrap/wrapper
-    #[arg(long, alias = "sandbox_arg", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "sandbox_arg", value_delimiter = ' ', num_args = 1..)]
     pub sandbox_args: Option<Vec<String>>,
 
     /// Exit codes that should not prompt a notification.
-    #[arg(long, alias = "ignored_exit_code", value_delimiter = ' ', num_args = 1..)]
+    #[arg(long, visible_alias = "ignored_exit_code", value_delimiter = ' ', num_args = 1..)]
     pub ignored_exit_codes: Option<Vec<i32>>,
 
     /// Arguments to pass to the profile application.

@@ -92,9 +92,9 @@ impl<T: Ord> SortVec<T> {
         self.0.as_slice()
     }
 
+    /// Merge two `SortVec`'s together.
     #[rustfmt::skip]
     #[allow(clippy::arithmetic_side_effects)]
-    /// Merge two `SortVec`'s together.
     fn merger(a: Vec<T>, b: Vec<T>) -> Vec<T> {
         let mut out = Vec::with_capacity(a.len() + b.len());
         let mut a = a.into_iter();

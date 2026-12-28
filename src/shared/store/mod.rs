@@ -113,8 +113,9 @@ pub static OBJECTS: [Object; 7] = [
 ];
 
 /// The kinds of things a backend can store.
-#[derive(Copy, Clone, PartialEq, Eq, Hash, ValueEnum, Debug)]
+#[derive(Copy, Clone, Default, PartialEq, Eq, Hash, ValueEnum, Debug)]
 pub enum Object {
+    #[default]
     Profile,
     Feature,
     Directory,

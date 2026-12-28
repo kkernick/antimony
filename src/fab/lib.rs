@@ -22,7 +22,6 @@ use crate::{
     timer,
 };
 use anyhow::{Result, anyhow};
-use caps::Capability;
 use dashmap::iter_set::OwningIter;
 use heck::ToTitleCase;
 use landlock::ruleset::Filesystem;
@@ -37,12 +36,6 @@ use std::{
     sync::LazyLock,
 };
 use user::{Mode, as_effective};
-
-/// Library Files (i.e. .so files)
-pub static FILES: LazyLock<ThreadSet<String>> = LazyLock::new(ThreadSet::default);
-
-/// Library Directories (e.g. /usr/lib/qt6)
-pub static DIRS: LazyLock<ThreadSet<String>> = LazyLock::new(ThreadSet::default);
 
 /// Roots to search for files and directories
 pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
@@ -196,7 +189,6 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
     if *user::SETUID {
         let code = Spawner::abs(utility("writer"))
             .new_privileges(true)
-            .cap(Capability::CAP_FOWNER)
             .mode(Mode::Effective)
             .error(spawn::StreamMode::Log(Level::Warn))
             .output(spawn::StreamMode::Log(Level::Info))
@@ -361,6 +353,9 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
     if no_sof {
         mount_roots("", info.handle)?;
     } else {
+        let files: ThreadSet<String> = ThreadSet::default();
+        let directories: ThreadSet<String> = ThreadSet::default();
+
         if let Some(binaries) = &info.profile.binaries {
             timer!("::binaries", {
                 binaries
@@ -369,7 +364,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                         Ok(libraries) => {
                             for lib in libraries {
                                 {
-                                    let _ = FILES.insert(lib);
+                                    let _ = files.insert(lib);
                                 }
                             }
                         }
@@ -379,34 +374,46 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
         }
 
         if let Some(mut libraries) = info.profile.libraries.take() {
-            if let Some(directories) = libraries.directories.take() {
+            if libraries.scan_home.unwrap_or(false)
+                && let Some(home) = &info.profile.home
+            {
+                timer!("::lib::home", {
+                    let home_dir = home.path(info.name);
+                    if home_dir.exists() {
+                        let home_str = home_dir.to_string_lossy();
+                        directories.insert(home_str.into_owned());
+                    }
+                });
+            }
+
+            if let Some(d) = libraries.directories.take() {
                 timer!(
                     "::lib::directories",
-                    resolve_wildcards(directories, WildcardFilter::Directories)
+                    resolve_wildcards(d, WildcardFilter::Directories)
                         .par_bridge()
                         .for_each(|e| {
                             if let Ok(libraries) = find::dir(&e) {
                                 libraries.into_par_iter().for_each(|lib| {
-                                    let _ = FILES.insert(lib);
+                                    let _ = files.insert(lib);
                                 });
                             }
-                            DIRS.insert(e);
+                            directories.insert(e);
                         })
                 );
             }
 
-            if let Some(files) = libraries.files.take() {
+            if let Some(f) = libraries.files.take() {
                 timer!(
                     "::lib::files",
-                    resolve_wildcards(files, WildcardFilter::Files)
+                    resolve_wildcards(f, WildcardFilter::Files)
                         .par_bridge()
                         .for_each(|file| {
                             if let Ok(libraries) = get_libraries(&file) {
                                 libraries.into_par_iter().for_each(|lib| {
-                                    let _ = FILES.insert(lib);
+                                    let _ = files.insert(lib);
                                 });
                             }
-                            FILES.insert(file);
+                            files.insert(file);
                         })
                 );
             }
@@ -428,9 +435,9 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             })?
         });
 
-        if !FILES.is_empty() {
+        if !files.is_empty() {
             timer!("::write_files", {
-                let libraries: SortVec<_> = FILES
+                let libraries: SortVec<_> = files
                     .par_iter()
                     .filter(|library| {
                         if in_lib(library) {
@@ -458,9 +465,9 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             timer!("::mount_roots", mount_roots(&sof_str, info.handle))?;
         }
 
-        if !DIRS.is_empty() {
+        if !directories.is_empty() {
             timer!("::mount_directories", {
-                for dir in DIRS.iter() {
+                for dir in directories.iter() {
                     let local = localize_home(dir.as_ref());
                     let home = dir.starts_with("/home/");
 

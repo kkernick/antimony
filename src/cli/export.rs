@@ -21,8 +21,8 @@ pub struct Args {
     dest: Option<String>,
 
     /// What kind of object to export. Defaults to Profile
-    #[arg(short, long)]
-    object: Option<Object>,
+    #[arg(short, long, default_value = "profile")]
+    object: Object,
 
     /// Target the system set rather than the user set.
     #[arg(short, long)]
@@ -31,7 +31,7 @@ pub struct Args {
 impl Args {
     pub fn run(self) -> Result<()> {
         let dest = self.dest.map_or_else(|| PWD.clone(), PathBuf::from);
-        let object = self.object.unwrap_or(Object::Profile);
+        let object = self.object;
         let export = |name: &str| -> Result<()> {
             let content = if !self.system
                 && let Ok(user) = USER_STORE.borrow().bytes(name, object)

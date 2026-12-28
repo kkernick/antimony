@@ -55,7 +55,6 @@ pub struct Cli {
 }
 
 #[derive(Subcommand)]
-#[allow(clippy::large_enum_variant)]
 pub enum Command {
     /// Run the benchmarker
     Run(RunArgs),
@@ -342,7 +341,6 @@ fn setup(cli: SetupArgs) -> Result<()> {
 }
 
 /// Run the benchmarker.
-#[allow(clippy::too_many_lines)]
 fn run(cli: RunArgs) -> Result<()> {
     let profiles = &cli.profiles;
     let benchmarks = cli

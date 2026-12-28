@@ -24,8 +24,8 @@ pub struct Args {
     #[arg(short, long)]
     pub feature: bool,
 
-    /// Remove the SECCOMP policy for a profile. Overrides --feature
-    #[arg(long)]
+    /// Remove the SECCOMP policy for a profile. Conflicts with --feature
+    #[arg(long, conflicts_with = "feature")]
     pub seccomp: bool,
 }
 impl Args {

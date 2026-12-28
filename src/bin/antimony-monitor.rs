@@ -686,7 +686,6 @@ pub fn notify_reader(
 }
 
 /// Receive and Respond to Notify Requests.
-#[allow(clippy::too_many_lines)]
 fn main() -> Result<()> {
     let cli = Cli::parse();
     notify::init()?;

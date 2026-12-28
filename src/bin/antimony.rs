@@ -55,7 +55,6 @@ fn main() -> Result<()> {
         for (k, v) in sorted {
             use std::ops::Div;
 
-            #[allow(clippy::cast_precision_loss)]
             let weight = (v * std::num::Saturating(100)).div(total);
             log::info!("{k} => {v} ({weight}%)");
         }

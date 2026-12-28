@@ -1,12 +1,11 @@
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use landlock::ruleset::NamespaceType;
-use serde::{Deserialize, Serialize};
-
 use crate::{
     cli,
     shared::{SortVec, extend_sortvec},
 };
+use bitcode::{Decode, Encode};
+use clap::ValueEnum;
+use landlock::ruleset::NamespaceType;
+use serde::{Deserialize, Serialize};
 
 /// All namespaces besides ALL
 pub static NAMESPACES: [Namespace; 6] = [

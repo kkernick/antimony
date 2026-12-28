@@ -1,4 +1,4 @@
-#![allow(clippy::missing_docs_in_private_items, clippy::missing_errors_doc)]
+#![allow(clippy::missing_errors_doc)]
 
 use crate::{
     fab::resolve,

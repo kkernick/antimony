@@ -6,7 +6,7 @@ use crate::shared::{
     env::CACHE_DIR,
     profile::seccomp::{Policy, Seccomp},
     sortvec::SortVec,
-    store::{Object, USER_STORE},
+    store::{CACHE_STORE, Object, USER_STORE},
 };
 use anyhow::Result;
 use inotify::{Inotify, WatchMask};
@@ -488,17 +488,26 @@ pub fn new(
     lockdown: bool,
     network: Option<Policy>,
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
-    log::trace!("{seccomp:?}");
     let seccomp = seccomp.get_or_insert_default();
     let allowed = seccomp.allowed.get_or_insert_default();
-
     let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
         Cow::Owned(format!("{name}-{config}"))
     });
 
-    let (mut syscalls, bwrap) = binaries
-        .as_ref()
-        .map_or_default(|binaries| get_calls(&name, binaries, network));
+    let (mut syscalls, bwrap) =
+        if let Ok(bytes) = CACHE_STORE.borrow().bytes(&name, Object::Seccomp) {
+            bitcode::decode(&bytes)?
+        } else {
+            let (syscalls, bwrap) = binaries
+                .as_ref()
+                .map_or_default(|binaries| get_calls(&name, binaries, network));
+            CACHE_STORE.borrow().dump(
+                &name,
+                Object::Seccomp,
+                &bitcode::encode(&(syscalls.clone(), bwrap.clone())),
+            )?;
+            (syscalls, bwrap)
+        };
 
     let filter = match seccomp.policy.unwrap_or(Policy::Disabled) {
         Policy::Disabled => None,

@@ -33,7 +33,7 @@ pub struct Args {
     pub profile: String,
 
     /// Undo integration for the profile.
-    #[arg(short, long)]
+    #[arg(short, long, conflicts_with_all = ["shadow", "autostart", "service", "enable", "config_mode", "overwrite", "create_desktop"])]
     pub remove: bool,
 
     /// Some desktop environments, particularly Gnome, source
@@ -61,7 +61,7 @@ pub struct Args {
     pub service: bool,
 
     /// If service, enable it immediately.
-    #[arg(short, long)]
+    #[arg(short, long, requires = "service")]
     pub enable: bool,
 
     /// How to integrate configurations

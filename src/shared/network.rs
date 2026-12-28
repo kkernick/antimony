@@ -2,7 +2,6 @@
 //!
 //! We try and avoid asking the user to decide on raw IPs, since they're subject to change and aren't
 //! very informative.
-#![allow(clippy::missing_docs_in_private_items)]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "We don't support 32 bit addresses"
@@ -75,7 +74,6 @@ impl MsgHdr {
     }
 }
 
-#[derive(Copy, Clone)]
 pub enum NetworkCall {
     Connect,
     SendTo,

@@ -13,7 +13,7 @@ use clap::ValueHint;
 use console::style;
 use std::fs;
 
-#[derive(clap::Args, Default)]
+#[derive(clap::Args)]
 pub struct Args {
     /// The object to edit.
     #[arg(value_hint = ValueHint::CommandName)]

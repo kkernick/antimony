@@ -31,7 +31,7 @@ use std::{
     path::Path,
 };
 
-#[derive(Parser, Default)]
+#[derive(Parser)]
 #[command(name = "Antimony-Spawn")]
 #[command(version)]
 #[command(about = "An implementation of flatpak-spawn for Antimony")]

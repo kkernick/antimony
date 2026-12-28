@@ -3,7 +3,6 @@
 
 use crate::{
     cli::run,
-    fab::lib,
     shared::{
         Set,
         env::{CACHE_DIR, HOME_PATH, RUNTIME_DIR},
@@ -18,7 +17,7 @@ use console::{Term, style};
 use std::fs;
 use user::as_effective;
 
-#[derive(clap::Args, Default)]
+#[derive(clap::Args)]
 pub struct Args {
     /// Run a profile, but refresh its contents.
     /// If not defined, all profiles are refreshed, but nothing is run.
@@ -147,8 +146,6 @@ impl Args {
             profiles.into_iter().try_for_each(|name| -> Result<()> {
                 println!("Refreshing {}", style(&name).bold());
                 Self::refresh(&name, None, &terminal)?;
-                lib::FILES.clear();
-                lib::DIRS.clear();
                 Ok(())
             })?;
 

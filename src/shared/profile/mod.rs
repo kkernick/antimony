@@ -371,7 +371,6 @@ impl Profile {
     /// This function effectively inverts the logic of `merge`:
     /// The values in the source take precedent, either appending or
     /// overwriting the caller.
-    #[allow(clippy::assigning_clones)]
     pub fn base(mut self, mut source: Self) -> Result<Self, Error> {
         extend_option(&mut source.inherits, self.inherits.take());
         source.merge(self)?;

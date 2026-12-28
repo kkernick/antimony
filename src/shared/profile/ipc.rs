@@ -181,23 +181,23 @@ impl Ipc {
                 .denied = Some(denied.into_iter().collect());
         }
 
-        if args.user_bus {
-            ipc.get_or_insert_default().user_bus = Some(true);
+        if let Some(v) = args.user_bus {
+            ipc.get_or_insert_default().user_bus = Some(v);
         }
-        if args.system_bus {
-            ipc.get_or_insert_default().system_bus = Some(true);
+        if let Some(v) = args.system_bus {
+            ipc.get_or_insert_default().system_bus = Some(v);
         }
-        if args.disable_ipc {
-            ipc.get_or_insert_default().disable = Some(true);
+        if let Some(v) = args.disable_ipc {
+            ipc.get_or_insert_default().disable = Some(v);
         }
-        if args.no_flatpak {
-            ipc.get_or_insert_default().no_flatpak = Some(true);
+        if let Some(v) = args.no_flatpak {
+            ipc.get_or_insert_default().no_flatpak = Some(v);
         }
-        if args.harden_ipc {
-            ipc.get_or_insert_default().harden = Some(true);
+        if let Some(v) = args.harden_ipc {
+            ipc.get_or_insert_default().harden = Some(v);
         }
-        if args.wayland {
-            ipc.get_or_insert_default().wayland = Some(true);
+        if let Some(v) = args.wayland {
+            ipc.get_or_insert_default().wayland = Some(v);
         }
 
         ipc

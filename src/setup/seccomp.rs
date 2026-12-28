@@ -6,15 +6,17 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use crate::shared::{
-    env::{DATA_HOME, SESSION_BUS},
-    profile::seccomp::{Policy, Seccomp},
-    seccomp,
-    sortvec::SortVec,
-    utility,
+use crate::{
+    shared::{
+        env::{DATA_HOME, SESSION_BUS},
+        profile::seccomp::{Policy, Seccomp},
+        seccomp,
+        sortvec::SortVec,
+        utility,
+    },
+    timer,
 };
 use anyhow::Result;
-use caps::Capability;
 use nix::unistd::pipe;
 use spawn::Spawner;
 use temp::Temp;
@@ -43,8 +45,11 @@ pub fn install_filter(
         .map_or(Policy::Disabled, |s| s.policy.unwrap_or_default());
 
     // Get our syscalls for this process.
-    if let Some((filter, fd, audit)) = seccomp::new(
-        name, config, main, instance, sys_dir, seccomp, binaries, lockdown, network.0,
+    if let Some((filter, fd, audit)) = timer!(
+        "::seccomp:new",
+        seccomp::new(
+            name, config, main, instance, sys_dir, seccomp, binaries, lockdown, network.0,
+        )
     )? {
         // Attach it.
         main.seccomp_i(filter);
@@ -81,8 +86,6 @@ pub fn install_filter(
                 .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
                 .output(spawn::StreamMode::Log(log::Level::Info))
                 .new_privileges(true)
-                .cap(Capability::CAP_AUDIT_READ)
-                .cap(Capability::CAP_SYS_PTRACE)
                 .mode(user::Mode::Real);
 
             handle.args_i(["--mode", &format!("{policy}").to_lowercase()]);

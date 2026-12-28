@@ -28,6 +28,8 @@ use clap::{Parser, Subcommand};
 ⠀⠀⠀⠸⠿⠷⠒⣦⣤⣴⣶⢿⣿⡀⠀⠀⠀⣽⡿⢷⣦⠤⢤⡖⠶⠿⠧⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠛⢿⣦⣴⡾⠟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠙⠟⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"#)]
+#[command(infer_subcommands = true)]
+#[command(infer_long_args = true)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -64,5 +66,16 @@ pub enum Command {
 impl Default for Command {
     fn default() -> Self {
         Self::Run(run::Args::default())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::cli::Cli;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_validation() {
+        Cli::command().debug_assert();
     }
 }
