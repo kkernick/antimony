@@ -8,7 +8,7 @@ rust-version = "1.100.0"
 landlock = { git = "https://github.com/kkernick/landlock" }
 notify = { git = "https://github.com/kkernick/notify", features = ["clap"] }
 seccomp = { git = "https://github.com/kkernick/seccomp", features = ["notify"] }
-spawn = { git = "https://github.com/kkernick/spawn", features = ["cache", "fd", "landlock", "seccomp", "user", "rayon"] }
+spawn = { git = "https://github.com/kkernick/spawn", features = ["cache", "fd", "landlock", "seccomp", "user"] }
 temp = { git = "https://github.com/kkernick/temp", features = ["user"]}
 user = { git = "https://github.com/kkernick/user" }
 

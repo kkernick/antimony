@@ -285,6 +285,7 @@ pub fn notify(
             ("Kill", "Kill"),
             ("Save", "Save"),
         ],
+        None,
     )?;
 
     Ok(match out.as_str() {
@@ -333,7 +334,8 @@ pub fn network_notify(
         format!("The profile <i>{profile}</i> attempted to connect to <b>{name}</b>, which is not registered in its policy. What would you like to do?"),
         Some(Duration::from_secs(30)),
         None,
-        vec![("Save", "Save"), ("Allow", "Allow"), ("Deny", "Deny"), ("Never", "Never")]
+        vec![("Save", "Save"), ("Allow", "Allow"), ("Deny", "Deny"), ("Never", "Never")],
+        None
     )?;
 
     Ok(match out.as_str() {
@@ -413,7 +415,7 @@ pub fn notify_reader(
         let pair = Pair::new()?;
 
         match pair.recv(fd.as_raw_fd()) {
-            Ok(Some(())) => {
+            Ok(true) => {
                 let result = pair.reply_mut(fd.as_raw_fd(), |req, resp| {
                     // Get the binary name
                     let pid = req.pid;
@@ -704,7 +706,7 @@ pub fn notify_reader(
                     println!("Failed to reply: {e}");
                 }
             }
-            Ok(None) => continue,
+            Ok(false) => continue,
             Err(e) => {
                 println!("Fatal error: {e}");
                 break;

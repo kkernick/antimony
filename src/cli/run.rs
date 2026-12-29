@@ -495,7 +495,6 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                             && let Some(name) = name.to_str()
                             && name == *watch
                         {
-                            println!("{event:?}");
                             info.watches.remove(&event.wd);
                         }
                     }

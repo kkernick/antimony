@@ -508,7 +508,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                 let pair = Pair::new()?;
 
                 match pair.recv(fd.as_raw_fd()) {
-                    Ok(Some(())) => {
+                    Ok(true) => {
                         let raw = fd.as_raw_fd();
 
                         // Spawn a handler.
@@ -548,7 +548,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                             }
                         });
                     }
-                    Ok(None) => continue,
+                    Ok(false) => continue,
                     Err(e) => {
                         println!("Fatal error: {e}");
                         break;

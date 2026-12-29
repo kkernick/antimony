@@ -47,7 +47,7 @@ fn main() -> Result<(), Error> {
     let cli = Cli::parse();
     let timeout = cli.timeout.map(Duration::from_millis);
     if cli.action.is_empty() {
-        notify::notify(cli.title, cli.body, timeout, cli.urgency)
+        notify::notify(cli.title, cli.body, timeout, cli.urgency);
     } else {
         let r: Vec<(String, String)> = cli
             .action
@@ -62,8 +62,8 @@ fn main() -> Result<(), Error> {
             .map(|(k, v)| (k.to_owned(), v.to_owned()))
             .collect();
 
-        let action = notify::action(cli.title, cli.body, timeout, cli.urgency, r)?;
+        let action = notify::action(cli.title, cli.body, timeout, cli.urgency, r, None)?;
         println!("{action}");
-        Ok(())
     }
+    Ok(())
 }

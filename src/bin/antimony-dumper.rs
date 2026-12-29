@@ -157,7 +157,7 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
     while !term.load(Ordering::Relaxed) {
         let pair = Pair::new()?;
         match pair.recv(fd.as_raw_fd()) {
-            Ok(Some(())) => {
+            Ok(true) => {
                 let _ = pair.reply(fd.as_raw_fd(), |req, resp| {
                     let pid = req.pid;
                     let call = req.data.nr;
@@ -227,7 +227,7 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     }
                 });
             }
-            Ok(None) => continue,
+            Ok(false) => continue,
             Err(_) => break,
         }
     }
