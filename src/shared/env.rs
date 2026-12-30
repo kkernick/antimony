@@ -8,7 +8,7 @@ use nix::{
 };
 use std::{
     env,
-    ffi::CString,
+    ffi::CStr,
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -93,7 +93,7 @@ pub static USER_NAME: LazyLock<String> = LazyLock::new(|| unsafe {
     if passwd.is_null() || (*passwd).pw_name.is_null() {
         env::var("USER").unwrap_or_else(|_| "unknown".to_owned())
     } else {
-        let name = CString::from_raw((*passwd).pw_name);
+        let name = CStr::from_ptr((*passwd).pw_name);
         name.to_string_lossy().into_owned()
     }
 });

@@ -10,11 +10,11 @@ use crate::shared::{
 use anyhow::{Result, anyhow};
 use heck::ToTitleCase;
 use inotify::{Inotify, WatchMask};
+use log::warn;
 use nix::sys::signal::Signal::SIGKILL;
 use spawn::{Spawner, StreamMode};
 use std::{
     fs::{self, File, TryLockError},
-    io::ErrorKind,
     ops::BitOrAssign,
 };
 
@@ -79,12 +79,7 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
                                                         }
                                                     }
                                                 }
-                                                Err(error)
-                                                    if error.kind() == ErrorKind::WouldBlock =>
-                                                {
-                                                    continue;
-                                                }
-                                                _ => {
+                                                Err(_) => {
                                                     return Err(anyhow!(
                                                         "Error while reading events"
                                                     ));
@@ -96,19 +91,21 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
 
                                         if prompt.alive()?.is_none() {
                                             let choice = prompt.output_all()?;
-                                            match choice.as_str() {
-                                                "Ignore\n" => cont = true,
-                                                "Unlock\n" => {
+                                            match choice.trim() {
+                                                "Ignore" => cont = true,
+                                                "Unlock" => {
                                                     File::open(&home_dir)?.unlock()?;
                                                     cont = true;
                                                 }
-                                                "Skip\n" => return Ok(None),
-                                                "Overlay\n" => {
+                                                "Skip" => return Ok(None),
+                                                "Overlay" => {
                                                     policy = HomePolicy::Overlay;
                                                     cont = true;
                                                 }
-                                                "Abort\n" => return error,
-                                                _ => {}
+                                                "Abort" => return error,
+                                                unrecognized => warn!(
+                                                    "Unrecognized response to home lock prompt: {unrecognized:?}"
+                                                ),
                                             }
                                         } else {
                                             prompt.signal(SIGKILL)?;

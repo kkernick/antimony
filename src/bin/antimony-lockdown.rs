@@ -4,7 +4,7 @@
 //! This is achieved by having a setuid owned by the lockdown that does nothing
 //! but ingest a bubblewrap command and execute.
 
-use antimony::shared::{create_path, which::AntimonyWhich};
+use antimony::shared::{Set, confined_join, create_path, which::AntimonyWhich};
 use anyhow::{Result, anyhow};
 use nix::sys::prctl::set_dumpable;
 use spawn::Spawner;
@@ -15,7 +15,7 @@ use std::{
         fd::{FromRawFd, OwnedFd},
         unix::fs::MetadataExt,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use user::{USER, as_effective};
 
@@ -54,7 +54,7 @@ fn main() -> Result<()> {
 
     // The Lockdown user has to make the HOME itself.
     if let Ok(home) = env::var("LOCKDOWN_HOME") {
-        let path = PathBuf::from(format!("/usr/share/antimony/lockdown/{home}"));
+        let path = confined_join(Path::new("/usr/share/antimony/lockdown"), &home)?;
         as_effective!({ create_path(path.as_path()) })?;
     }
 
@@ -64,11 +64,14 @@ fn main() -> Result<()> {
         .mode(user::Mode::Effective)
         .args(&arguments[1..]);
 
-    // Pass all FDs Antimony tells us to.
+    // Pass all FDs Antimony tells us to. Invalid or duplicate descriptors are
+    // skipped
+    let mut seen = Set::<i32>::default();
     let fds: Vec<OwnedFd> = env::var("FDS")
         .unwrap_or_default()
         .split(',')
         .filter_map(|fd: &str| -> Option<i32> { fd.parse::<i32>().ok() })
+        .filter(|fd| *fd > 0 && seen.insert(*fd))
         .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) })
         .collect();
 

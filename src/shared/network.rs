@@ -1146,7 +1146,7 @@ fn getnameinfo_rdns(addr: SocketAddr) -> Option<String> {
                     sin_family: AF_INET as _,
                     sin_port: v4.port().to_be(),
                     sin_addr: in_addr {
-                        s_addr: u32::from_ne_bytes(v4.ip().octets()),
+                        s_addr: u32::from_be_bytes(v4.ip().octets()),
                     },
                     sin_zero: [0; 8],
                 };

@@ -10,11 +10,12 @@ use dbus::{
 };
 use nix::{
     errno::Errno,
-    poll::{PollFd, PollFlags, PollTimeout, poll},
+    poll::{PollFd, PollFlags, poll},
 };
 use spawn::Spawner;
 use std::{
     fs,
+    io::ErrorKind,
     os::fd::{AsFd, FromRawFd},
     path::PathBuf,
     time::Duration,
@@ -30,7 +31,7 @@ use std::{
 pub struct Cli {
     /// The instance path
     #[arg(short, long)]
-    instance: String,
+    instance: Option<String>,
 
     /// The mountinfo FD
     #[arg(short, long)]
@@ -53,13 +54,17 @@ fn main() -> anyhow::Result<()> {
         .is_err()
     {
         // Try and use systemd
-        let status = Spawner::new("systemctl")?
-            .args(["--user", "start", "xdg-document-portal.service"])
-            .spawn()?
-            .wait()?;
-
-        if status != 0 {
-            bail!("Failed to start the document portal!");
+        if let Ok(systemd) = Spawner::new("systemctl") {
+            if systemd
+                .args(["--user", "start", "xdg-document-portal.service"])
+                .spawn()?
+                .wait()?
+                != 0
+            {
+                bail!("Failed to start document service!")
+            }
+        } else {
+            bail!("Failed to start document portal!");
         }
     }
 
@@ -72,20 +77,36 @@ fn main() -> anyhow::Result<()> {
 
     let mut pollfds = [PollFd::new(mountinfo.as_fd(), PollFlags::POLLPRI)];
 
-    loop {
-        // Check before waiting: the mount may already exist (e.g. a stale
-        // entry left by a dead portal, or one mounted before we started).
+    for i in 0..=1 {
         if mounted(&mountinfo, &path)? {
-            let doc = PathBuf::from(cli.instance).join("documents");
-            fs::File::create_new(doc)?;
+            if let Some(instance) = cli.instance {
+                let doc = PathBuf::from(instance).join("documents");
+                match fs::File::create_new(doc) {
+                    Ok(_) => return Ok(()),
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(()),
+                    Err(e) => return Err(e.into()),
+                }
+            }
             return Ok(());
         }
-        match poll(&mut pollfds, PollTimeout::NONE) {
-            Ok(_) => {}
-            Err(Errno::EINTR) => continue,
+
+        // If we waited 100ms unsuccessfully, but systemd exists
+        if i > 0
+            && let Ok(systemd) = Spawner::new("systemctl")
+        {
+            systemd
+                .args(["--user", "restart", "xdg-document-portal.service"])
+                .spawn()?
+                .wait()?;
+        }
+
+        // Wait 100ms
+        match poll(&mut pollfds, 100u8) {
+            Ok(_) | Err(Errno::EINTR) => continue,
             Err(errno) => {
                 bail!("Failed to poll the mount table: {errno}");
             }
         }
     }
+    bail!("Failed to mount document portal")
 }

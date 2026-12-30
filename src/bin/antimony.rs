@@ -57,7 +57,7 @@ fn main() -> Result<()> {
         for (k, v) in sorted {
             use std::ops::Div;
 
-            let weight = (v * std::num::Saturating(100)).div(total);
+            let weight = (v * std::num::Saturating(100)).div(total.max(std::num::Saturating(1)));
             log::info!("{k} => {v} ({weight}%)");
         }
 

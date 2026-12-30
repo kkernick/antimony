@@ -1,0 +1,10 @@
+[Unit]
+Description=Antimony document portal warm-up
+After=xdg-document-portal.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/share/antimony/utilities/antimony-ping
+
+[Install]
+WantedBy=default.target

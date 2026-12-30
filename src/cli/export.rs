@@ -2,10 +2,8 @@
 #![allow(clippy::missing_errors_doc)]
 
 use crate::shared::{
-    create_path,
-    env::PWD,
-    store::{Object, SYSTEM_STORE, USER_STORE},
-};
+        create_path, env::PWD, store::{Object, SYSTEM_STORE, USER_STORE}, validate_name,
+    };
 use anyhow::Result;
 use clap::ValueHint;
 use std::{fs, path::PathBuf};
@@ -33,9 +31,7 @@ impl Args {
         let dest = self.dest.map_or_else(|| PWD.clone(), PathBuf::from);
         let object = self.object;
         let export = |name: &str| -> Result<()> {
-            if name.contains("..") || name.starts_with('/') {
-                return Err(anyhow::anyhow!("Invalid {object} name: {name}"));
-            }
+            validate_name(name)?;
             let content = if !self.system
                 && let Ok(user) = USER_STORE.borrow().bytes(name, object)
             {

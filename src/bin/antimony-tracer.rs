@@ -17,6 +17,7 @@ use antimony::{
 };
 use anyhow::Result;
 use console::style;
+use log::error;
 use rayon::prelude::*;
 use signal_hook::{consts, flag};
 use std::{
@@ -41,7 +42,11 @@ fn main() -> Result<()> {
     while !term.load(Ordering::Relaxed) {
         let mut line = String::new();
         match stdin.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(e) => {
+                error!("Failed to read stdin: {e}");
+                break;
+            }
             Ok(_) => {
                 print!("{line}");
                 err.push(line);
@@ -271,8 +276,9 @@ fn main() -> Result<()> {
                         }
                     }
 
-                    if let Some(i) = file.rfind('/') {
-                        file = file[..i].to_owned();
+                    match file.rfind('/') {
+                        Some(i) => file = file[..i].to_owned(),
+                        None => break,
                     }
                 }
             });

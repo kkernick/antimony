@@ -49,6 +49,18 @@ use std::{
 static SELF: LazyLock<PathBuf> =
     LazyLock::new(|| fs::read_link("/proc/self/exe").expect("Failed to get self"));
 
+/// The `execve` syscall number
+#[allow(clippy::unwrap_used)]
+static EXECVE: LazyLock<i32> = LazyLock::new(|| get_num("execve").unwrap());
+
+/// The `prctl` syscall number
+#[allow(clippy::unwrap_used)]
+static PRCTL: LazyLock<i32> = LazyLock::new(|| get_num("prctl").unwrap());
+
+/// The `seccomp` syscall number
+#[allow(clippy::unwrap_used)]
+static SECCOMP: LazyLock<i32> = LazyLock::new(|| get_num("seccomp").unwrap());
+
 #[derive(Parser)]
 #[command(
     name = "dumper",
@@ -175,7 +187,7 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     // For execve, only the first argument is the pathname; the
                     // remainder are pointer arrays (argv/envp) that would be
                     // misread as strings.
-                    let is_execve = call == get_num("execve").unwrap();
+                    let is_execve = call == *EXECVE;
                     let args_slice: &[u64] = if is_execve { &args[..1] } else { &args };
 
                     if (filter.is_empty() || filter.contains(&call))
@@ -215,9 +227,9 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     // kernel ignores any third argument); for the seccomp(2)
                     // syscall, the filter pointer is args[2]. Checking args[2]
                     // for both would miss prctl-based filter installation.
-                    let seccomp_requested = if call == get_num("prctl").unwrap() {
+                    let seccomp_requested = if call == *PRCTL {
                         args[0] == PR_SET_SECCOMP as u64 && args[1] != 0
-                    } else if call == get_num("seccomp").unwrap() {
+                    } else if call == *SECCOMP {
                         args[2] != 0
                     } else {
                         false

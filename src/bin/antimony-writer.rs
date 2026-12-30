@@ -16,8 +16,15 @@ use std::{
 
 fn main() -> Result<()> {
     let antimony = metadata("/usr/bin/antimony")?.uid();
+    let effective = user::USER.effective.as_raw();
     if user::USER.real != Uid::from(antimony) {
         return Err(anyhow!("Must be called by Antimony!"));
+    }
+
+    if user::USER.effective != Uid::from(antimony) {
+        return Err(anyhow!(
+            "Writer not run as effective! {effective} vs {antimony}"
+        ));
     }
 
     let mut args: VecDeque<String> = env::args().collect();

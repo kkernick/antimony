@@ -386,16 +386,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
 
         let slice = sandbox_args.iter().position(|e| e == "#").map_or_else(
             || &sandbox_args[..],
-            |index| {
-                if let Some(sandbox_len) = sandbox_args.len().checked_sub(1)
-                    && let Some(index_len) = index.checked_add(1)
-                    && index < sandbox_len
-                {
-                    &sandbox_args[index_len..]
-                } else {
-                    &sandbox_args[..]
-                }
-            },
+            |index| &sandbox_args[index.saturating_add(1)..],
         );
 
         for arg in slice {
@@ -458,7 +449,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                             &info.home,
                             false,
                         )?
-                        .unwrap();
+                        .ok_or_else(|| anyhow!("hook returned no handle"))?;
                 }
             }
 
@@ -473,7 +464,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                         &info.home,
                         true,
                     )?
-                    .unwrap();
+                    .ok_or_else(|| anyhow!("hook returned no handle"))?;
             }
         }
 
@@ -520,7 +511,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                     && !info
                         .profile
                         .ignored_exit_codes
-                        .is_none_or(|codes| codes.contains(&code))
+                        .is_some_and(|codes| codes.contains(&code))
                 {
                     // Alert the user.
                     if notify::can_notify() && !args.refresh {

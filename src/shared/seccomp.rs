@@ -460,7 +460,6 @@ pub fn get_calls(name: &str, p_binaries: &SortVec<String>, network: Option<Polic
         for call in NETWORK_CALLS {
             if let Ok(i) = get_num(call) {
                 syscalls.remove(&i);
-                bwrap.remove(&i);
             }
         }
     }
@@ -640,6 +639,14 @@ pub fn merge(policy: SeccompPolicy, name: &str) -> SeccompPolicy {
     existing
 }
 
+/// Pre-computed comparison operators as strings
+static COMPARE_OPS: LazyLock<Vec<(Compare, String)>> = LazyLock::new(|| {
+    compare::COMPARES
+        .iter()
+        .map(|op| (*op, op.to_string()))
+        .collect()
+});
+
 pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<()> {
     // Try and split the string, and move past the syscall
     if let Some((syscall, arguments)) = string.split_once(' ') {
@@ -651,18 +658,18 @@ pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<
                 }
 
                 let mut added = false;
-                for op in compare::COMPARES {
+                for (op, op_str) in COMPARE_OPS.iter() {
                     // MaskedEqual uses mask~=value
                     if matches!(op, Compare::MaskedEqual)
-                        && let Some((lhs, rhs)) = a.split_once(&op.to_string())
+                        && let Some((lhs, rhs)) = a.split_once(op_str)
                     {
                         args.push(ArgCmp::masked_eq(i, lhs.parse()?, rhs.parse()?));
                         added = true;
                         break;
 
                     // Others use ==value, >=value, etc
-                    } else if let Some(v) = a.strip_prefix(&op.to_string()) {
-                        args.push(ArgCmp::new(i, op, v.parse()?));
+                    } else if let Some(v) = a.strip_prefix(op_str) {
+                        args.push(ArgCmp::new(i, *op, v.parse()?));
                         added = true;
                         break;
                     }

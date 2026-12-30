@@ -19,6 +19,7 @@ use crate::shared::{
     env::{AT_HOME, SESSION_BUS},
     sortvec::SortVec,
 };
+use anyhow::bail;
 use console::Term;
 use dashmap::{DashMap, DashSet};
 use foldhash::fast::{FixedState, FoldHasher};
@@ -260,6 +261,14 @@ pub fn confined_join(base: &Path, p: &str) -> Result<PathBuf, io::Error> {
         ));
     }
     Ok(cleaned)
+}
+
+/// Validate a user-supplied name before using it as a single path component.
+pub fn validate_name(name: &str) -> anyhow::Result<()> {
+    if name.contains('/') || name == "." || name == ".." {
+        bail!("Invalid name: {name:?}")
+    }
+    Ok(())
 }
 
 /// Get where direct files should be placed.

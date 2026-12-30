@@ -152,7 +152,7 @@ fn resolve_bin(path: &str) -> Result<Cow<'_, str>> {
         Cow::Borrowed(which(path).with_context(|| path.to_owned())?)
     };
 
-    if resolved.starts_with("/bin") {
+    if resolved == "/bin" || resolved.starts_with("/bin/") {
         Ok(Cow::Owned(format!("/usr{resolved}")))
     } else {
         Ok(resolved)
@@ -178,7 +178,10 @@ fn parse(
     let path: Cow<'_, str> = if *SPLIT_ROOT {
         Cow::Borrowed(path)
     } else {
-        Cow::Owned(path.replace("/sbin/", "/bin/"))
+        Cow::Owned(
+            path.strip_prefix("/sbin/")
+                .map_or_else(|| path.to_owned(), |rest| format!("/bin/{rest}")),
+        )
     };
 
     if let Ok(Some(cache)) = get_cache::<Cache>(&path, Object::Binary) {

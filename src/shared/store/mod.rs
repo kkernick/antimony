@@ -206,8 +206,14 @@ pub fn load<T: DeserializeOwned + Default>(name: &str, object: Object) -> Result
         }
     }
 
-    if let Ok(str) = USER_STORE.borrow().fetch(name, object) {
-        return Ok(toml::from_str(&str)?);
+    match USER_STORE.borrow().fetch(name, object) {
+        Ok(str) => match toml::from_str(&str) {
+            Ok(value) => return Ok(value),
+            Err(e) => log::warn!("Failed to parse {name} from the user store: {e}"),
+        },
+        // A missing user entry is the normal case
+        Err(Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => log::warn!("Failed to load {name} from the user store: {e}"),
     }
 
     let str = SYSTEM_STORE.borrow().fetch(name, object)?;

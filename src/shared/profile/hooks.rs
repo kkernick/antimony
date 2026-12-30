@@ -196,16 +196,15 @@ impl Hook {
 
         if parent {
             if let Some(main) = main {
-                if self.capture_output.unwrap_or(false) {
-                    let pipe = pipe()?;
-                    handle.input_i(StreamMode::Fd(pipe.0));
-                    main.output_i(StreamMode::Fd(pipe.1));
-                }
-
+                // Only one stream can be captured; `capture_error` wins, as documented.
                 if self.capture_error.unwrap_or(false) {
                     let pipe = pipe()?;
                     handle.input_i(StreamMode::Fd(pipe.0));
                     main.error_i(StreamMode::Fd(pipe.1));
+                } else if self.capture_output.unwrap_or(false) {
+                    let pipe = pipe()?;
+                    handle.input_i(StreamMode::Fd(pipe.0));
+                    main.output_i(StreamMode::Fd(pipe.1));
                 }
 
                 handle.associate(main.spawn()?);

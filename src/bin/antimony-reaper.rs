@@ -3,6 +3,7 @@
 use antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
 use anyhow::{Result, bail};
 use clap::{Parser, ValueHint};
+use log::warn;
 use nix::{
     errno::Errno,
     libc::EPERM,
@@ -87,8 +88,10 @@ fn main() -> Result<()> {
                     }
                 }
                 sig => {
-                    if let Some(pid) = child {
-                        let _ = kill(pid, Signal::try_from(sig)?);
+                    if let Some(pid) = child
+                        && let Err(e) = kill(pid, Signal::try_from(sig)?)
+                    {
+                        warn!("Failed to forward signal to {pid}: {e}");
                     }
                 }
             }

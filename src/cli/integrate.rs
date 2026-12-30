@@ -8,13 +8,13 @@ use crate::shared::{
         Profile,
         ipc::Portal::{Documents, FileChooser},
     },
-    remove_file,
+    remove_file, validate_name,
     which::{AntimonyWhich, which},
 };
 use anyhow::{Context, Result, anyhow};
 use clap::{ValueEnum, ValueHint};
 use heck::ToTitleCase;
-use log::info;
+use log::{info, warn};
 use spawn::Spawner;
 use std::{
     fmt::Write as FormatWrite,
@@ -92,13 +92,17 @@ pub enum ConfigMode {
 
 impl Args {
     pub fn run(self) -> Result<()> {
+        validate_name(&self.profile)?;
         if self.remove {
             let mut profile = match Profile::new(&self.profile, None, &None, None, true) {
                 Ok(profile) => profile.0,
-                Err(_) => Profile {
-                    path: Some(self.profile.clone()),
-                    ..Default::default()
-                },
+                Err(e) => {
+                    warn!("Failed to load profile {}: {e}", self.profile);
+                    Profile {
+                        path: Some(self.profile.clone()),
+                        ..Default::default()
+                    }
+                }
             };
 
             // Load directly, since we can remove profiles that don't exist
@@ -234,8 +238,7 @@ fn manage_configurations(
                 if let Some(id) = &info.id
                     && info.id != profile.id
                     && Path::new("/usr/share/applications")
-                        .join(id)
-                        .with_extension("desktop")
+                        .join(format!("{id}.desktop"))
                         .exists()
                 {
                     info!(
@@ -286,6 +289,7 @@ fn manage_configurations(
                                 let _ = write!(line, " ({})", config.to_title_case());
                             }
                         }
+                        create_parent(config_desktop.as_path())?;
                         write!(File::create(config_desktop)?, "{}", contents.join("\n"))?;
                     }
                 }
@@ -468,8 +472,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
     let out = DATA_HOME
         .join("applications")
-        .join(profile.desktop(name).as_ref())
-        .with_extension("desktop");
+        .join(format!("{}.desktop", profile.desktop(name)));
 
     if desktop_file.exists() {
         format_desktop(
@@ -592,18 +595,19 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
         }
 
         if cmd.enable {
-            Spawner::which::<AntimonyWhich>("systemctl")?
-                .args(["--user", "daemon-reload"])
-                .preserve_env(true)
-                .spawn()?
-                .wait()?;
-
-            if profile.configuration.is_none() {
+            let systemctl = |args: &[&str]| -> Result<()> {
                 Spawner::which::<AntimonyWhich>("systemctl")?
-                    .args(["--user", "enable", &format!("antimony-{name}.service")])
+                    .args(args.iter().copied())
                     .preserve_env(true)
                     .spawn()?
                     .wait()?;
+                Ok(())
+            };
+
+            systemctl(&["--user", "daemon-reload"])?;
+
+            if profile.configuration.is_none() {
+                systemctl(&["--user", "enable", &format!("antimony-{name}.service")])?;
             } else {
                 println!(
                     "Configuration found, not enabling. Enable a specific configuration with antimony-{name}@config.service. To enable the non-config profile, enable antimony-{name}.service"
@@ -624,8 +628,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
     } else if cmd.autostart {
         let autostart_path = CONFIG_HOME
             .join("autostart")
-            .join(profile.desktop(name).as_ref())
-            .with_extension("desktop");
+            .join(format!("{}.desktop", profile.desktop(name)));
 
         if !autostart_path.exists() || cmd.overwrite {
             create_parent(autostart_path.as_path())?;

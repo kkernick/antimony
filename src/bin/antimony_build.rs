@@ -77,9 +77,9 @@ fn main() -> Result<()> {
             .args(post_flags.clone())
             .args(&passthrough)
             .spawn()?;
-        if handle.wait_and()? != 0
-            && let Ok(e) = handle.error_all()
-        {
+        let status = handle.wait_and()?;
+        if status != 0 {
+            let e = handle.error_all().unwrap_or_default();
             return Err(anyhow!("Failed to build instrumented binary: {e}"));
         }
 
@@ -99,9 +99,9 @@ fn main() -> Result<()> {
             .output(StreamMode::Log(log::Level::Info))
             .spawn()?;
 
-        if handle.wait_and()? != 0
-            && let Ok(e) = handle.error_all()
-        {
+        let status = handle.wait_and()?;
+        if status != 0 {
+            let e = handle.error_all().unwrap_or_default();
             return Err(anyhow!("Failed to refresh with binary: {e}"));
         }
 
@@ -116,7 +116,7 @@ fn main() -> Result<()> {
             }
         });
 
-        eprintln!("Peforming Benchmark Profiling");
+        eprintln!("Performing Benchmark Profiling");
         let mut handle = Spawner::abs(format!("{root}/scripts/cargo-bencher"))
             .args(profiles)
             .args(["--recipe", &instrumented, "--", "--bench", "real"])
@@ -129,9 +129,9 @@ fn main() -> Result<()> {
             .error(StreamMode::Pipe)
             .output(StreamMode::Log(log::Level::Info))
             .spawn()?;
-        if handle.wait_and()? != 0
-            && let Ok(e) = handle.error_all()
-        {
+        let status = handle.wait_and()?;
+        if status != 0 {
+            let e = handle.error_all().unwrap_or_default();
             return Err(anyhow!("Failed to benchmark with binary: {e}"));
         }
 
@@ -156,9 +156,9 @@ fn main() -> Result<()> {
             .args(post_flags)
             .args(&passthrough)
             .spawn()?;
-        if handle.wait_and()? != 0
-            && let Ok(e) = handle.error_all()
-        {
+        let status = handle.wait_and()?;
+        if status != 0 {
+            let e = handle.error_all().unwrap_or_default();
             return Err(anyhow!("Failed to compile final binary: {e}"));
         }
     } else {
@@ -175,9 +175,9 @@ fn main() -> Result<()> {
             .error(StreamMode::Pipe)
             .output(StreamMode::Log(log::Level::Info))
             .spawn()?;
-        if handle.wait_and()? != 0
-            && let Ok(e) = handle.error_all()
-        {
+        let status = handle.wait_and()?;
+        if status != 0 {
+            let e = handle.error_all().unwrap_or_default();
             return Err(anyhow!("Failed to compile binary: {e}"));
         }
     }

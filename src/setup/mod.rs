@@ -253,7 +253,8 @@ pub fn setup<'a>(
         ]);
     }
 
-    let (policy, cached) = if landlock::abi().is_ok() && profile.landlock.unwrap_or(true) {
+    let landlock_enabled = profile.landlock.unwrap_or(true);
+    let (policy, cached) = if landlock::abi().is_ok() && landlock_enabled {
         let out = sys_dir.join("ll.policy");
         if out.exists() {
             (None, true)
@@ -281,10 +282,12 @@ pub fn setup<'a>(
 
     // If landlock is not supported
     } else {
-        if profile.landlock.unwrap_or_default() {
+        if landlock_enabled {
             return Err(anyhow!("Landlock not supported!"));
         }
-        warn!("Landlock is not supported on this system or profile.");
+        if profile.landlock.is_none() {
+            warn!("Landlock is not supported on this system.");
+        }
         (None, false)
     };
 

@@ -159,7 +159,7 @@ pub struct Files {
 impl Files {
     /// Merge two file sets together.
     pub fn merge(&mut self, files: Self) {
-        if files.passthrough.is_some() {
+        if self.passthrough.is_none() {
             self.passthrough = files.passthrough;
         }
 

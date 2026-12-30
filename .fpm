@@ -38,3 +38,4 @@
 ./generated/_antimony=/usr/share/zsh/site-functions/_antimony
 
 ./install/antimony=/etc/apparmor.d/antimony
+./install/antimony-ping.service=/usr/lib/systemd/user/antimony-ping.service

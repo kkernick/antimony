@@ -34,7 +34,7 @@ use std::{
     borrow::Cow,
     env::{self, current_exe},
     fs,
-    io::IoSlice,
+    io::{ErrorKind, IoSlice},
     os::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{
@@ -472,7 +472,14 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
     let linkat = get_num("linkat").unwrap();
 
     loop {
-        if let Some((fd, name)) = receive_fd(&listener)? {
+        let connection = match receive_fd(&listener) {
+            Ok(connection) => connection,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => {
+                return Err(anyhow!("Failed to receive fd: {e}"));
+            }
+        };
+        if let Some((fd, name)) = connection {
             println!("New connection established with {name}!");
 
             let mut poll_fd = [PollFd::new(fd.as_fd(), PollFlags::POLLIN)];
@@ -500,7 +507,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                     }
                     Err(e) => {
                         println!("{e}");
-                        return Err(e);
+                        break;
                     }
                 }
 

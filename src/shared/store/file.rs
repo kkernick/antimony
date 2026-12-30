@@ -6,15 +6,10 @@
 
 use crate::{
     fab::{POOL, POOL_INIT},
-    shared::{Map, Set, confined_join, create_parent, store::Object},
+    shared::{Map, Set, atomic_write, confined_join, create_parent, store::Object},
 };
 use rayon::prelude::*;
-use std::{
-    fs::{self, File},
-    io::Write,
-    path::PathBuf,
-    sync::atomic::Ordering,
-};
+use std::{fs, path::PathBuf, sync::atomic::Ordering};
 use user::as_effective;
 
 /// The File Store
@@ -35,7 +30,12 @@ impl Store {
     #[inline]
     fn path(&self, name: &str, object: Object) -> Result<PathBuf, super::Error> {
         let base = PathBuf::from(format!("{}/{}", self.path, object.name()));
-        Ok(confined_join(&base, name)?.with_extension(object.extension()))
+        let path = confined_join(&base, name)?;
+        Ok(PathBuf::from(format!(
+            "{}.{}",
+            path.to_string_lossy(),
+            object.extension()
+        )))
     }
 
     /// Get the path of a category of object
@@ -99,7 +99,7 @@ impl super::BackingStore for Store {
         as_effective!(Result<(), super::Error>, {
             let path = self.path(name, object)?;
             create_parent(path.as_path())?;
-            File::create(path)?.write_all(content)?;
+            atomic_write(path.as_path(), content)?;
             Ok(())
         })
     }

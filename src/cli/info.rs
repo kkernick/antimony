@@ -148,6 +148,8 @@ impl Args {
                 // Get information on everything in the store.
                 // Profile info.
                 println!("{}", style("\n=== Profiles ===").bold());
+                // Collected here so each policy is only loaded once.
+                let mut binaries: Vec<(String, Vec<String>)> = Vec::new();
                 if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
                     for profile in profiles {
                         let policy = SeccompPolicy::load(&profile);
@@ -165,28 +167,26 @@ impl Args {
                         for url in policy.deny_urls {
                             println!("\t\t - {}", style(url).underlined().red());
                         }
-                    }
-                }
-
-                // Binary information.
-                println!("{}", style("\n=== Binaries ===").bold());
-                if let Ok(profiles) = USER_STORE.borrow().get(Object::Seccomp) {
-                    for profile in profiles {
-                        let policy = SeccompPolicy::load(&profile);
                         for (path, calls) in policy.binaries {
                             let mut syscalls: Vec<_> = calls
                                 .into_iter()
                                 .filter_map(|e| Syscall::get_name(e).ok())
                                 .collect();
                             syscalls.sort();
-                            println!(
-                                "{} => {}",
-                                style(path).italic().magenta(),
-                                style(syscalls.join(" ")).bold()
-                            );
-                            println!();
+                            binaries.push((path, syscalls));
                         }
                     }
+                }
+
+                // Binary information.
+                println!("{}", style("\n=== Binaries ===").bold());
+                for (path, syscalls) in binaries {
+                    println!(
+                        "{} => {}",
+                        style(path).italic().magenta(),
+                        style(syscalls.join(" ")).bold()
+                    );
+                    println!();
                 }
             }
         } else {
@@ -278,10 +278,10 @@ impl Args {
                 });
             };
 
-            if let Some(name) = self.name
-                && let Some(info) = info_dump(&name)
-            {
-                print(&name, info);
+            if let Some(name) = self.name {
+                if let Some(info) = info_dump(&name) {
+                    print(&name, info);
+                }
             } else if let Ok(user) = USER_STORE.borrow().get(object) {
                 SYSTEM_STORE
                     .borrow()

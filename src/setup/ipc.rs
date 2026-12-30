@@ -33,7 +33,7 @@ use std::{
     fs::{self, File},
     io::Write,
     os::{fd::AsRawFd, unix::net::UnixListener},
-    path::{Path, PathBuf},
+    path::PathBuf,
     str::FromStr,
 };
 use temp::Temp;
@@ -60,13 +60,14 @@ pub fn run(
     create_path(proxy.as_path())?;
     create_path(app_dir.as_path())?;
 
+    let path = which("xdg-dbus-proxy")?;
+
     if as_effective!({ create_path(sof.as_path()) })? {
-        let mut libraries = get_libraries("/usr/bin/xdg-dbus-proxy")?;
+        let mut libraries = get_libraries(path)?;
         libraries.merge(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;
     }
 
-    let path = which("xdg-dbus-proxy")?;
     #[rustfmt::skip]
     let proxy = Spawner::which::<AntimonyWhich>("bwrap")?
     .name("proxy")
@@ -125,9 +126,7 @@ pub fn run(
             );
 
             let policy_string = bitcode::serialize(&policy)?;
-            if !Path::new(&landlock_path).exists() {
-                as_effective!(atomic_write(&landlock_path, &policy_string))?;
-            }
+            as_effective!(atomic_write(&landlock_path, &policy_string))?;
         }
 
         #[rustfmt::skip]
@@ -248,12 +247,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         if let Some(ipc) = &args.profile.ipc {
             ipc
         } else {
-            if let Some(policy) = &mut args.policy {
-                // Prohibit communication outside the sandbox
-                let scopes = policy.scopes.get_or_insert_default();
-                scopes.insert(Scope::NoSignals);
-                scopes.insert(Scope::NoSockets);
-            }
+            block_ipc(&mut args.policy);
             return Ok(());
         }
     };
@@ -293,12 +287,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     }
 
     if ipc.disable.unwrap_or(false) {
-        if let Some(policy) = &mut args.policy {
-            // Prohibit communication outside the sandbox
-            let scopes = policy.scopes.get_or_insert_default();
-            scopes.insert(Scope::NoSignals);
-            scopes.insert(Scope::NoSockets);
-        }
+        block_ipc(&mut args.policy);
         return Ok(());
     }
 
@@ -445,27 +434,31 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             );
 
             args.handle.associate(proxy.args(post).spawn()?);
-        }
 
-        args.handle.args_i([
-            "--ro-bind",
-            &format!("{instance_dir_str}/proxy/bus"),
-            &format!("{runtime}/bus"),
-        ]);
+            args.handle.args_i([
+                "--ro-bind",
+                &format!("{instance_dir_str}/proxy/bus"),
+                &format!("{runtime}/bus"),
+            ]);
+        }
 
         if let Some(policy) = &mut args.policy {
             policy.update(runtime, permissions);
         }
 
     // If no user or system bus, block IPC
-    } else if !ipc.system_bus.unwrap_or(false)
-        && let Some(policy) = &mut args.policy
-    {
-        // Prohibit communication outside the sandbox
+    } else if !ipc.system_bus.unwrap_or(false) {
+        block_ipc(&mut args.policy);
+    }
+
+    Ok(())
+}
+
+/// Prohibit communication outside the sandbox.
+fn block_ipc(policy: &mut Option<LandlockPolicy>) {
+    if let Some(policy) = policy {
         let scopes = policy.scopes.get_or_insert_default();
         scopes.insert(Scope::NoSignals);
         scopes.insert(Scope::NoSockets);
     }
-
-    Ok(())
 }

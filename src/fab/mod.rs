@@ -214,7 +214,7 @@ pub fn ldd(path: &str) -> Result<SortVec<String>> {
                             && let Some(end) = e[start..].find(' ')
                         {
                             Some(String::from(
-                                &e[start..start.checked_add(end).unwrap_or(end)],
+                                &e[start..start.checked_add(end).unwrap_or(e.len())],
                             ))
                         } else {
                             None

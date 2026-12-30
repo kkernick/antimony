@@ -302,7 +302,10 @@ pub fn notify(
 
             match getpgid(Some(Pid::from_raw(pid.cast_signed()))) {
                 Ok(group) => {
-                    if let Err(e) = kill(Pid::from_raw(-group.as_raw()), SIGTERM) {
+                    // Only signal the group when it isn't our own
+                    if group == getpgid(None)? {
+                        let _ = kill(Pid::from_raw(pid.cast_signed()), SIGTERM);
+                    } else if let Err(e) = kill(Pid::from_raw(-group.as_raw()), SIGTERM) {
                         bail!("Failed to kill child: {e}");
                     }
                 }

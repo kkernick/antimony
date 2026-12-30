@@ -26,7 +26,7 @@ use crate::shared::{
     store::{BackingStore, CACHE_STORE, OBJECTS, Object},
 };
 use dashmap::DashMap;
-use std::sync::LazyLock;
+use std::{io, sync::LazyLock};
 
 /// A mapping of names to bytes
 type Table = Map<String, Vec<u8>>;
@@ -111,14 +111,23 @@ impl super::BackingStore for Store {
         if let Some(db) = MEM_STORE.get(&self.name)
             && let Some(value) = db.entry(object).or_default().get(name)
         {
-            Ok(value.clone())
-        } else if super::cache_read()
-            && let Ok(bytes) = self.backend.bytes(name, object)
-        {
-            self.dump(name, object, &bytes)?;
-            Ok(bytes)
-        } else {
-            Err(super::Error::Mem("No such value"))
+            return Ok(value.clone());
+        }
+
+        if !super::cache_read() {
+            return Err(super::Error::Mem("No such value"));
+        }
+
+        match self.backend.bytes(name, object) {
+            Ok(bytes) => {
+                self.dump(name, object, &bytes)?;
+                Ok(bytes)
+            }
+            // Only treat a missing file as absence; propagate real I/O errors.
+            Err(super::Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+                Err(super::Error::Mem("No such value"))
+            }
+            Err(e) => Err(e),
         }
     }
 
@@ -170,7 +179,7 @@ impl super::BackingStore for Store {
         {
             true
         } else {
-            !super::cache_read() && self.backend.exists(name, object)
+            super::cache_read() && self.backend.exists(name, object)
         }
     }
 

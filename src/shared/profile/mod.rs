@@ -22,6 +22,7 @@ use crate::{
         Map, Set, SortVec, edit,
         env::HOME,
         extend_option, extend_sortvec, feature,
+        find::basename,
         profile::{configuration::Configuration, lib::Libraries, ns::Namespaces},
         sortvec_cmdline,
         store::{self, CACHE_STORE, Object},
@@ -523,11 +524,8 @@ impl Profile {
         self.id.as_ref().map_or_else(
             || {
                 let path = self.app_path(name);
-                let bin_name = if let Some(i) = path.rfind('/')
-                    && let Some(i) = i.checked_add(1)
-                {
-                    let slice = &path[i..];
-                    Cow::Owned(slice.to_owned())
+                let bin_name = if path.contains('/') {
+                    Cow::Owned(basename(path.as_ref()).to_owned())
                 } else {
                     path
                 };

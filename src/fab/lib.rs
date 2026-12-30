@@ -83,7 +83,12 @@ fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
             })?;
 
         let size = 20 + 4 + 4 + 5 * 4;
-        let libs = u32::from_le_bytes([data[h + 20], data[h + 21], data[h + 22], data[h + 23]]);
+        let libs = data
+            .get(h + 20..h + 24)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "Truncated glibc cache header.")
+            })
+            .map(|count| u32::from_le_bytes(count.try_into().unwrap_or([0; 4])))?;
         let offset = h + size;
         let entry_size = 24;
 
@@ -198,11 +203,20 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
             return Err(anyhow!("Failed to create SOF via writer: {code}"));
         }
     } else {
-        libraries.par_iter().for_each(|lib| {
-            if let Err(e) = add_sof(sof, lib, cache) {
-                error!("Failed to add {} to SOF: {e}", lib.as_str());
-            }
-        });
+        let failures = libraries
+            .par_iter()
+            .filter(|lib| {
+                if let Err(e) = add_sof(sof, lib, cache) {
+                    error!("Failed to add {} to SOF: {e}", lib.as_str());
+                    true
+                } else {
+                    false
+                }
+            })
+            .count();
+        if failures > 0 {
+            return Err(anyhow!("Failed to add {failures} libraries to the SOF"));
+        }
     }
     Ok(())
 }

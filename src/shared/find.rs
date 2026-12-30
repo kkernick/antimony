@@ -115,8 +115,9 @@ pub fn recursive_crawl(dir: &str, max_depth: Option<usize>) -> Result<DirMap> {
 }
 
 /// Extract the basename of a path (everything after the last `/`).
+#[must_use]
 #[inline]
-fn basename(s: &str) -> &str {
+pub fn basename(s: &str) -> &str {
     s.rfind('/')
         .and_then(|i| i.checked_add(1))
         .map_or(s, |i| &s[i..])
@@ -147,13 +148,7 @@ fn basename(s: &str) -> &str {
 #[inline]
 pub fn match_wildcard(wild: &str, name: &str) -> bool {
     timer!("::match_wildcard", {
-        let name = if let Some(i) = name.rfind('/')
-            && let Some(i) = i.checked_add(1)
-        {
-            &name[i..]
-        } else {
-            name
-        };
+        let name = basename(name);
 
         if let Some(suffix) = wild.strip_prefix('*') {
             if let Some(inner) = suffix.strip_suffix('*') {

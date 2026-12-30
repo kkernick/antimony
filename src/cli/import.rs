@@ -46,7 +46,7 @@ impl Args {
                 _ => bail!("Unsupported object type"),
             };
 
-            if let Some(name) = src.file_name()
+            if let Some(name) = src.file_stem()
                 && let Some(str) = name.to_str()
             {
                 if self.system {
