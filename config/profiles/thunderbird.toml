@@ -1,0 +1,4 @@
+features = ["dns", "electron", "https", "xdg-open"]
+
+[home]
+policy = "Enabled"
