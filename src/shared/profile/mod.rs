@@ -31,7 +31,7 @@ use crate::{
 };
 use bitcode::{Decode, Encode};
 use foldhash::fast::FixedState;
-use log::{info, warn};
+use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, cell::RefCell, env, hash::BuildHasher, io, path::Path};
 use thiserror::Error;
@@ -300,6 +300,12 @@ impl Profile {
                     path: Some(which(name)?.to_owned()),
                     ..Default::default()
                 }
+            }
+            Err(store::Error::Deserialize(e)) => {
+                error!(
+                    "Profile is malformed! It has either been edited externally, or you are using a profile incompatible with a new major version. Run edit and resolve any errors it reports."
+                );
+                return Err(e.into());
             }
             Err(e) => return Err(e.into()),
         };

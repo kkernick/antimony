@@ -109,7 +109,7 @@ pub fn setup<'a>(
     {
         for root in roots {
             if Path::new(&root).exists() {
-                let _ = ROOTS.insert(root);
+                let _ = ROOTS.insert(PathBuf::from(root));
             }
         }
     }

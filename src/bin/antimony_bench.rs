@@ -316,7 +316,7 @@ fn setup(cli: SetupArgs) -> Result<()> {
                 "--ro-bind", path, "/usr/share/antimony/utilities",
             ]);
 
-        mount_roots("", &handle)?;
+        mount_roots(None, &handle)?;
 
         handle.args_i(["/usr/sbin/antimony_bench", "run"]);
         handle.args_i(cli.profiles);

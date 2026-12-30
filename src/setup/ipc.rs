@@ -48,13 +48,14 @@ pub fn run(
     instance: &Temp,
     info: Option<PathBuf>,
     id: &str,
+    landlock: bool,
 ) -> Result<(Spawner, Vec<String>)> {
     let runtime = RUNTIME_DIR.to_string_lossy();
     let cache = CACHE_DIR.join(".proxy");
     let sof = cache.join("sof");
     let app_dir = RUNTIME_DIR.join("app").join(id);
     let proxy = instance.full().join("proxy");
-    let landlock = landlock::abi().is_ok();
+    let landlock = landlock && landlock::abi().is_ok();
     let reaper = utility("reaper");
 
     create_path(proxy.as_path())?;
@@ -99,7 +100,7 @@ pub fn run(
         ]);
     }
 
-    mount_roots(&sof.to_string_lossy(), &proxy)?;
+    mount_roots(Some(&sof), &proxy)?;
     let mut post = Vec::new();
 
     if landlock {
@@ -386,7 +387,16 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         // Or mediate via the proxy if the proxy is actually needed.
     }
     if let Some(dbus) = &ipc.dbus {
-        let (proxy, post) = timer!("::proxy_run", run(dbus, args.instance, info, id,))?;
+        let (proxy, post) = timer!(
+            "::proxy_run",
+            run(
+                dbus,
+                args.instance,
+                info,
+                id,
+                args.profile.landlock.unwrap_or(true)
+            )
+        )?;
 
         if let Some(portals) = &dbus.portals
             && [FileChooser, Documents]

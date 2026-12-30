@@ -38,7 +38,7 @@ use std::{
 use user::{Mode, as_effective};
 
 /// Roots to search for files and directories
-pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
+pub static ROOTS: LazyLock<ThreadSet<PathBuf>> = LazyLock::new(|| {
     parse_cache("/etc/ld.so.cache").map_or_else(
         |_| ThreadSet::default(),
         |mut roots| {
@@ -49,13 +49,7 @@ pub static ROOTS: LazyLock<ThreadSet<String>> = LazyLock::new(|| {
             roots
                 .into_iter()
                 .filter(|root| !root.is_empty() && root != "/")
-                .map(|root| {
-                    if root.ends_with('/') {
-                        root
-                    } else {
-                        format!("{root}/")
-                    }
-                })
+                .map(PathBuf::from)
                 .collect()
         },
     )
@@ -223,18 +217,22 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
 
 /// Mount the roots created in the SOF into the sandbox.
 #[inline]
-pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
+pub fn mount_roots(sof: Option<&Path>, handle: &Spawner) -> Result<()> {
     ROOTS.iter().try_for_each(|root| -> Result<()> {
-        let path = PathBuf::from(format!("{sof}{}", root.as_str()));
+        let rstr = root.to_string_lossy();
+        let path = sof.map_or_else(
+            || root.to_path_buf(),
+            |sof| PathBuf::from(sof).join(root.trim_prefix("/")),
+        );
         if path.exists() {
-            if sof.is_empty() {
-                handle.args_i(["--ro-bind", &path.display().to_string(), root.as_ref()]);
+            if sof.is_none() {
+                handle.args_i(["--ro-bind", &path.display().to_string(), &rstr]);
             } else {
                 handle.args_i([
                     "--overlay-src",
                     &path.display().to_string(),
                     "--tmp-overlay",
-                    root.as_ref(),
+                    &rstr,
                 ]);
             }
         }
@@ -242,12 +240,12 @@ pub fn mount_roots(sof: &str, handle: &Spawner) -> Result<()> {
     })?;
 
     for root in [
-        ("/usr/lib64/", "/usr/lib"),
-        ("/lib/", "/usr/lib"),
-        ("/lib64/", "/usr/lib64"),
+        ("/usr/lib64", "/usr/lib"),
+        ("/lib", "/usr/lib"),
+        ("/lib64", "/usr/lib64"),
     ] {
-        if !ROOTS.contains(root.0) {
-            handle.args_i(["--symlink", root.1, root.0.trim_suffix('/')]);
+        if !ROOTS.contains(Path::new(root.0)) {
+            handle.args_i(["--symlink", root.1, root.0]);
         }
     }
 
@@ -275,7 +273,7 @@ fn resolve_wildcards(
                 resolved.insert(e.replacen('~', HOME.as_str(), 1));
             } else {
                 for root in ROOTS.iter() {
-                    let path = format!("{}/{e}", root.as_str());
+                    let path = format!("{}/{e}", root.to_string_lossy());
                     if Path::new(&path).exists() {
                         resolved.insert(path);
                         if filter == WildcardFilter::Files {
@@ -311,7 +309,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
             Cow::Owned(info.name.to_title_case()),
             Cow::Owned(info.name.to_lowercase()),
         ] {
-            let name = format!("{}/{}", lib_root.as_str(), norm);
+            let name = format!("{}/{}", lib_root.to_string_lossy(), norm);
             if Path::new(&name).exists() {
                 if no_sof {
                     info.handle.args_i(["--ro-bind", &name, &name]);
@@ -352,7 +350,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
     let allowed = Filesystem::ReadFile | Filesystem::ReadDir | Filesystem::Execute;
 
     if no_sof {
-        mount_roots("", info.handle)?;
+        mount_roots(None, info.handle)?;
     } else {
         let files: ThreadSet<String> = ThreadSet::default();
         let directories: ThreadSet<String> = ThreadSet::default();
@@ -462,8 +460,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                 write_sof(&sof, &cache, &libraries)?;
             });
 
-            let sof_str = sof.to_string_lossy();
-            timer!("::mount_roots", mount_roots(&sof_str, info.handle))?;
+            timer!("::mount_roots", mount_roots(Some(&sof), info.handle))?;
         }
 
         if !directories.is_empty() {
@@ -487,7 +484,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
     }
     if let Some(policy) = info.policy {
         for root in ROOTS.iter() {
-            policy.update(root.as_str(), allowed);
+            policy.update(root.as_path(), allowed);
         }
     }
 

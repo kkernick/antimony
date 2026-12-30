@@ -153,7 +153,9 @@ pub fn write_cache<T: bitcode::Encode>(name: &str, content: T, object: Object) -
 
 #[inline]
 pub fn in_lib(path: &str) -> bool {
-    ROOTS.iter().any(|r| path.starts_with(r.as_str()))
+    ROOTS
+        .iter()
+        .any(|r| Path::new(path).starts_with(r.as_path()))
 }
 
 /// Filter non-elf files.
@@ -226,7 +228,7 @@ pub fn ldd(path: &str) -> Result<SortVec<String>> {
                             && let Some(name) = path.file_name()
                         {
                             let mut path = clean(parent).join(name);
-                            if !ROOTS.iter().any(|root| path.starts_with(root.as_str())) {
+                            if !ROOTS.iter().any(|root| path.starts_with(root.as_path())) {
                                 let usr_path = format!("/usr{}", path.to_string_lossy());
                                 if Path::new(&usr_path).exists() && in_lib(&usr_path) {
                                     path = PathBuf::from(usr_path);

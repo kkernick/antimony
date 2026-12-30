@@ -212,7 +212,10 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
     if !resolved.is_empty() {
         // For the lib case, we match against every root.
         let roots: Vec<String> = if lib {
-            ROOTS.iter().map(|s| s.to_string()).collect()
+            ROOTS
+                .iter()
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect()
         } else {
             vec!["/usr/bin".to_owned()]
         };

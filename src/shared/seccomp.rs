@@ -10,7 +10,7 @@ use crate::shared::{
 };
 use anyhow::Result;
 use inotify::{Inotify, WatchMask};
-use log::{debug, error, warn};
+use log::{error, warn};
 use nix::{
     errno::Errno,
     libc::EPERM,
@@ -325,7 +325,6 @@ impl seccomp::notify::Notifier for Notifier {
             let mut notify = self.notify.take();
             let mut buffer = [0; 1024];
             while !self.path.exists() {
-                debug!("Waiting for {}", self.path.display());
                 if let Some(notify) = &mut notify {
                     let _ = notify.read_events_blocking(&mut buffer);
                 } else {
@@ -594,7 +593,6 @@ pub fn new(
     };
 
     if !seccomp.no_internal.unwrap_or(false) {
-        log::trace!("Installing internal filter");
         let mut reaper_filter = REAPER_CALLS
             .into_iter()
             .filter(|&r| !allowed.contains(r))

@@ -122,14 +122,9 @@ impl LandlockPolicy {
                 if !path.is_empty() {
                     match rule::Path::new(&path) {
                         Ok(mut rule) => {
-                            if let Err(e) = rule.allow(attr) {
-                                match e {
-                                    landlock::Error::Unsupported => {}
-                                    _ => return Err(e),
-                                }
+                            if rule.allow_mask(attr).is_ok() {
+                                ruleset.add_rule(rule);
                             }
-
-                            ruleset.add_rule(rule);
                         }
                         Err(landlock::Error::Io(e)) if e.kind() == ErrorKind::NotFound => {
                             eprintln!("Cannot create rule for {path}, as it does not exist.");
@@ -150,13 +145,10 @@ impl LandlockPolicy {
         if let Some(ports) = self.ports {
             for (net, attr) in ports {
                 let mut rule = rule::Net::new(net);
-                if let Err(e) = rule.allow(attr) {
-                    match e {
-                        landlock::Error::Unsupported => {}
-                        _ => return Err(e),
-                    }
+
+                if rule.allow_mask(attr).is_ok() {
+                    ruleset.add_rule(rule);
                 }
-                ruleset.add_rule(rule);
             }
         }
 

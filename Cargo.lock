@@ -395,7 +395,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 [[package]]
 name = "landlock"
 version = "0.1.0"
-source = "git+https://github.com/kkernick/landlock#7559f6a5ca78d96909140259352e26cd8b75c9de"
+source = "git+https://github.com/kkernick/landlock#0c7a8d4fd309aaa0970cb351d2625b77cf6aad4f"
 dependencies = [
  "bitflags",
  "nix",
@@ -744,7 +744,7 @@ checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 [[package]]
 name = "spawn"
 version = "1.0.0"
-source = "git+https://github.com/kkernick/spawn#70ea761b2bd73185524b6fd7e5bc1bd6a3acad8c"
+source = "git+https://github.com/kkernick/spawn#a5d7c7d81a05071101c1e678f60077be22a302a2"
 dependencies = [
  "bitcode",
  "caps",

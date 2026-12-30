@@ -33,27 +33,12 @@ use std::{
 use temp::Temp;
 
 /// System folders for binaries.
-pub static BINARY_ROOTS: LazyLock<Set<String>> = LazyLock::new(|| {
-    [
-        "/usr/bin/",
-        "/bin/",
-        "/usr/sbin/",
-        "/sbin/",
-        "/usr/libexec/",
-    ]
-    .into_iter()
-    .filter_map(|r| {
-        let path = Path::new(r);
-        if path.exists() {
-            fs::read_link(path).map_or_else(
-                |_| Some(r.to_owned()),
-                |link| Some(link.to_string_lossy().into_owned()),
-            )
-        } else {
-            None
-        }
-    })
-    .collect()
+pub static BINARY_ROOTS: LazyLock<SortVec<PathBuf>> = LazyLock::new(|| {
+    ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/libexec"]
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|path| path.exists())
+        .collect()
 });
 
 pub static SPLIT_ROOT: LazyLock<bool> = LazyLock::new(|| fs::read_link("/usr/sbin").is_ok());
@@ -135,7 +120,16 @@ impl ParseReturn {
 /// Check if a given path is within the binary roots.
 #[must_use]
 pub fn in_bin(path: &str) -> bool {
+    let path = Path::new(path);
     BINARY_ROOTS.iter().any(|r| path.starts_with(r))
+}
+
+/// Check if a directory is an ancestor of (or equal to) any mounted root.
+fn is_ancestor_of_root(dest: &str) -> bool {
+    let dest = Path::new(dest);
+    !dest.is_empty()
+        && (BINARY_ROOTS.iter().any(|r| r.starts_with(dest))
+            || ROOTS.iter().any(|root| root.starts_with(dest)))
 }
 
 /// Resolve the path of a binary, canonicalized to /usr/bin.
@@ -152,7 +146,7 @@ fn resolve_bin(path: &str) -> Result<Cow<'_, str>> {
         Cow::Borrowed(which(path).with_context(|| path.to_owned())?)
     };
 
-    if resolved == "/bin" || resolved.starts_with("/bin/") {
+    if Path::new(resolved.as_ref()).starts_with("/bin") {
         Ok(Cow::Owned(format!("/usr{resolved}")))
     } else {
         Ok(resolved)
@@ -211,9 +205,10 @@ fn parse(
             }
             if include_self {
                 if !in_bin(&dest)
-                    && let Some(i) = dest.rfind('/')
+                    && let Some(parent) = Path::new(&dest).parent()
                 {
-                    ret.directories.insert(dest[..i].to_owned());
+                    ret.directories
+                        .insert(parent.to_string_lossy().into_owned());
                 }
 
                 ret.symlinks.insert((resolved.into_owned(), dest));
@@ -333,7 +328,7 @@ fn parse(
 
 /// Get the immediate parent within /usr/lib.
 #[inline]
-fn resolve_dir(path: &str, root: &str) -> Option<String> {
+fn resolve_dir(path: &str, root: &Path) -> Option<String> {
     let mut path = Path::new(&path);
     while let Some(parent) = path.parent() {
         if parent == root {
@@ -507,12 +502,12 @@ pub fn collect(
     Ok(ret)
 }
 
-pub fn update_dirs(str: &str, directories: &mut SortVec<String>) {
+pub fn update_dirs(str: &str, directories: &mut SortVec<PathBuf>) {
     let path = Path::new(str);
     if path.is_dir() {
-        directories.insert(str.to_owned());
+        directories.insert(path.to_owned());
     } else if let Some(parent) = path.parent() {
-        directories.insert(parent.to_string_lossy().into_owned());
+        directories.insert(parent.to_owned());
     }
 }
 
@@ -561,7 +556,7 @@ fn walk_link_inner(path: &Path, mut dirs: Set<PathBuf>, remaining: usize) -> Set
 /// Mount the system binary roots, including links to elsewhere on the file system
 pub fn mount_host(
     binaries: &mut SortVec<String>,
-    directories: &mut SortVec<String>,
+    directories: &mut SortVec<PathBuf>,
     info: &mut FabInfo,
 ) {
     binaries.remove("/usr/bin");
@@ -570,28 +565,29 @@ pub fn mount_host(
 
     // Find all real roots, filtering out symlinks, and mount them.
     let mut roots = Set::default();
-    for root in directories.iter() {
-        let root = root.trim_suffix('/');
-        let path = Path::new(root);
+    for path in directories.iter() {
+        let rstr = path.to_string_lossy();
+
         if let Ok(mut src) = fs::read_link(path) {
             if !src.is_absolute()
                 && let Some(parent) = path.parent()
             {
                 src = parent.join(&src);
             }
+
             let str = src.to_string_lossy();
-            if !directories.contains(str.as_ref()) {
+            if !directories.contains(&src) {
                 info.handle
                     .args_i(["--overlay-src", &str, "--tmp-overlay", &str]);
                 if let Some(policy) = info.policy {
                     policy.update(&src, *RX);
                 }
             }
-            info.handle.args_i(["--symlink", &str, root]);
+            info.handle.args_i(["--symlink", &str, &rstr]);
         } else {
             info.handle
-                .args_i(["--overlay-src", root, "--tmp-overlay", root]);
-            roots.insert(root.to_owned());
+                .args_i(["--overlay-src", &rstr, "--tmp-overlay", &rstr]);
+            roots.insert(path.to_owned());
         }
     }
 
@@ -624,12 +620,12 @@ pub fn mount_host(
     // Crawl the binary folder to:
     // 1. Discover external directories that are linked to that need to be included.
     // 2. Discover ELF binaries to add to the SOF
-    roots
+    let external: SortVec<_> = roots
         .iter()
         // For each real root
         .filter_map(|root| {
             // Get all the links within it
-            if let Ok(sys_binaries) = find::crawl_dir(root)
+            if let Ok(sys_binaries) = find::crawl_dir(&root.to_string_lossy())
                 && let Some(links) = sys_binaries.get(&DirType::Link)
             {
                 // For each link
@@ -642,7 +638,8 @@ pub fn mount_host(
                         .into_iter()
                         // Remove directories outside our roots
                         .filter(|dest| {
-                            !ROOTS.iter().any(|root| dest.starts_with(root.as_str()))
+                            !is_ancestor_of_root(&dest.to_string_lossy())
+                                && !ROOTS.iter().any(|root| dest.starts_with(root.as_path()))
                                 && !BINARY_ROOTS.iter().any(|r| dest.starts_with(r))
                         })
                         .collect::<SortVec<_>>(),
@@ -652,20 +649,22 @@ pub fn mount_host(
             }
         })
         .flatten()
-        .for_each(|dest| {
-            debug!("Add external binary path: {}", dest.display());
-            let str = dest.to_string_lossy();
-            info.handle.args_i(["--ro-bind", &str, &str]);
+        .collect::<SortVec<_>>();
 
-            if dest.is_file() && elf_filter(&str).unwrap_or_default() {
-                binaries.insert(str.into_owned());
-                if let Some(policy) = info.policy {
-                    policy.update(dest, *RX);
-                }
-            } else if let Some(policy) = info.policy {
+    external.into_iter().for_each(|dest| {
+        debug!("Add external binary path: {}", dest.display());
+        let str = dest.to_string_lossy();
+        info.handle.args_i(["--ro-bind", &str, &str]);
+
+        if dest.is_file() && elf_filter(&str).unwrap_or_default() {
+            binaries.insert(str.into_owned());
+            if let Some(policy) = info.policy {
                 policy.update(dest, *RX);
             }
-        });
+        } else if let Some(policy) = info.policy {
+            policy.update(dest, *RX);
+        }
+    });
 }
 
 /// Fabricate the binaries.
@@ -676,7 +675,7 @@ pub fn mount_host(
 )]
 pub fn fabricate(info: &mut FabInfo) -> Result<()> {
     let mut binaries = info.profile.binaries.clone().unwrap_or_default();
-    let mut directories: SortVec<_> = BINARY_ROOTS.iter().map(ToString::to_string).collect();
+    let mut directories: SortVec<PathBuf> = BINARY_ROOTS.clone();
 
     let skip = binaries.contains("/usr/bin");
     if skip {
