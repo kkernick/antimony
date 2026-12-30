@@ -136,10 +136,8 @@ files.resources.ro = [
   "/usr/share/glycin-loaders/"
 ]
 
-libraries = [
-  "glycin-loaders",
-  "libglycin*"
-]
+libraries.files = ["libglycin*", "librsvg*"]
+libraries.directories = ["glycin-loaders"]
 
 binaries = ["prlimit"]
 ```
@@ -160,17 +158,6 @@ conditional = "command -v /usr/bin/sh"
 requires = ["shell"]
 binaries = ["sh", "cat", "ls"]
 sandbox_args = ["#", "sh", "!"]
-```
-
-### Dry Running
-
-```toml
-name = "dry"
-description = "Immediately exit from the sandbox. This feature is primarily for benchmarking, as you'll usually want to use --dry. This achieves the same thing, but forces the entire sandbox online, including auxiliary binaries, etc."
-
-conditional = "command -v /usr/bin/bash"
-binaries = ["/usr/bin/bash"]
-sandbox_args = ["#", "/usr/bin/bash", "-c", "exit", "!"]
 ```
 
 ### Stats

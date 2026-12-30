@@ -4,9 +4,9 @@ Antimony Profiles are largely composed of Features, which coalesce to create a s
 
 ## Inherited Profiles
 
-You can define a list of other profiles that the current profile should inherit in the `inherit` attribute:
+You can define a list of other profiles that the current profile should inherit in the `inherits` attribute:
 ```toml
-inherit = ["A", "B", "C"]
+inherits = ["A", "B", "C"]
 ```
 
 Inheritance works by filling in the gaps of the calling profile; if an attribute is not defined, it takes the value from the inheritee. Inherited profiles are processed left-to-right, so a feature defined in an earlier profile takes precedence over later ones.
@@ -18,7 +18,7 @@ id =  "dev.zed.Zed-Preview"
 inherits = ["zed"]
 ```
 
-`zed-preview` borrows everything from `zed` because they’re literally the same application—merely a different version. `zed-preview` will take the features, IPC, and all other attributes from `zed`, eliminating duplication. Inheritance is *not* recursive, there is at most a single level of inheritance.
+`zed-preview` borrows everything from `zed` because they’re literally the same application—merely a different version. `zed-preview` will take the features, IPC, and all other attributes from `zed`, eliminating duplication. Inheritance is recursive: if a profile inherits a profile that itself inherits another, the top-level profile will inherit from the entire chain. Cyclic inheritance chains are detected and broken.
 
 Note that there is dual behavior for inheritance depending on the kind of data:
 1. For collections of items (e.g libraries, binaries, environment variables), values are cooperatively folded together into a single list.

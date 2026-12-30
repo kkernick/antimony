@@ -26,7 +26,7 @@ One of Antimony's most powerful means of system integration is by permitting acc
 
 Antimony uses the same technology as Flatpak with the `xdg-dbus-proxy`, and it is automatically launched if you specify *any* DBus permissions in the `[ipc.dbus]` field (Or any other feature does), specifically the `portals`, `sees`, `talks`, `owns`, and `calls` field. Usually, you'll only need to configure the `portals` field with the various Portals your application needs. Portals are much preferred over mounting large swaths of the host filesystem for resources like `/dev` for your webcam, or `/home` for your files. Instead, you can use the `Camera` or `ScreenCast` portal to permit access to your webcam or screen, and `FileChooser` to permit access to a single file as-needed, rather than your entire home folder just in case you happen to need a certain file within it. 
 
-Antimony spawns the proxy in its own isolated sandbox with access to the user bus on your host. You can further restrict the proxy's sandbox with the `ipc.harden` boolean, which enables SOF, SECCOMP, and Landlock to the sandbox. For most purposes this is unnecessary, but is a useful defense-in-depth tool if you can accept the performance cost.
+Antimony spawns the proxy in its own isolated sandbox with access to the user bus on your host; Landlock is applied to this sandbox when the kernel supports it.
 
 You also have access to a few dangerous fields, that you should enable only if you know your application needs it:
 
@@ -34,7 +34,7 @@ You also have access to a few dangerous fields, that you should enable only if y
 2. `ipc.system_bus` provides access to the raw system bus socket to the sandbox. This can be very dangerous, but some applications, like `virt-manager`, need to communicate over a privileged bus (`libvirt`). Typically, however, these busses require administrative authorization (via Polkit), which Antimony does not support.
 3. `ipc.user_bus` provides access to the raw user bus socket; no proxy is run to mediate permission. This compromises half of the contract around Portals, but if your application specifically needs access to the entire user bus (Such as a DBus sniffer), this may be an acceptable concession.
 
-Note that rather than using the nuclear option of providing the raw bus socket to the sandbox, you can run your sandbox with the `RUST_TRACE=debug` environment variable with the proxy enabled. The proxy will then dump information about every communication, including what was denied, allowing you to fix any required accesses without providing the host socket.
+Note that rather than using the nuclear option of providing the raw bus socket to the sandbox, you can run your sandbox with the `RUST_LOG=debug` environment variable with the proxy enabled. The proxy will then dump information about every communication, including what was denied, allowing you to fix any required accesses without providing the host socket.
 
 ## Socket and Port Enforcement via Landlock
 
@@ -88,7 +88,7 @@ stateDiagram-v2
 Antimony --> Profile: Fetch profile permissions
 Antimony --> DB: Fetch saved permissions
 Antimony --> Monitor: Spawn with permitted/denied destinations
-Antimony --> Sandbox: Spawn under SECCOCMP Notifier
+Antimony --> Sandbox: Spawn under SECCOMP Notifier
 Sandbox --> Kernel: Request Network Syscall
 
 Kernel --> Monitor: Request decision

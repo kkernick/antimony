@@ -6,3 +6,6 @@ policy = "Enabled"
 
 [ipc.dbus]
 portals = ["Camera", "ScreenCast"]
+
+[libraries]
+directories = ["/opt/Signal", "Signal"]

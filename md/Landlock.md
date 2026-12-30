@@ -10,18 +10,18 @@ Antimony uses Landlock as a means to further strengthen the sandbox barrier as:
 	3. It enforces R/W access, such that in the case of Namespace escape, the process would be unable to access real system resources that it didn’t already have access to. Particularly, because Antimony uses `/home/antimony` rather than the real user, a namespace escape would entirely prevent access to the user’s home directory.
 	4. It provides more granular control over the network, particularly which ports a process is allowed to bind/connect to.
 
-Antimony uses a helper program, `antimony-landlock`, which ingests a markup document detailing the rules of the Landlock policy:
+Antimony uses a helper program, `antimony-reaper`, which enforces the Landlock policy (and internal SECCOMP filter) from a policy document:
 
 ```mermaid
 stateDiagram-v2
-L: Antimony Landlock
+L: antimony-reaper
 N: User Namespace
 
 Antimony --> Bubblewrap: Prepares Namespace Sandbox
 Antimony --> N: Creates Policy document
 Bubblewrap --> L: Creates Namespace Sandbox
 L --> N: Reads Policy and constructs kernel analog
-L --> Application: Exectutes underneath Policy.
+L --> Application: Executes underneath Policy.
 ```
 
 

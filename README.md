@@ -28,7 +28,7 @@ Antimony is available for:
 * Arch-Based Distributions
 * Fedora-Based Distributions
 
-Releases provides packages for both distribution types, which can be installed with your package manager of choice.
+Releases provides packages for each distribution type, which can be installed with your package manager of choice.
 
 Antimony relies on the following runtime-dependencies:
 * `bubblewrap`
@@ -47,7 +47,7 @@ To compile Antimony, you will need:
 * `libseccomp` (`libseccomp-dev` for Debian)
 * `libdbus` (`libdbus-1-dev` for Debian)
 
-To build, simply execute `cargo build --release` to generate the required binaries in `target/release`. If you want shell completions, execute `cargo build --release --workspace`, then run the `target/release/antimony_generator`. The completions files will be available in the `completions` folder.
+To build, simply execute `cargo build --release` to generate the required binaries in `target/release`. If you want shell completions, execute `cargo build --release --workspace`, then run the `target/release/antimony_generator`. The completions files will be available in the `generated` folder.
 
 ### Packaging
 

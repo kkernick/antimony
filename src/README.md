@@ -1,7 +1,8 @@
 # Antimony Source
 
-This folder contains the Antimony Source Tree. Additional functionality exists within the `crates` folder within the root of this repository. This contains the core logic of the `antimony` executable, organized into the following folders:
+This folder contains the Antimony Source Tree, which contains the core logic of the `antimony` executable, organized into the following folders:
 
+* `bin`: Contains the binary targets, including the main `antimony` executable and its helper utilities.
 * `cli`: Contains the definitions for the command line parsing.
 * `fab`: Contains fabricators, which compose parts of the sandbox, and are cached together.
 * `setup`: Contains the core logic for setting up the sandbox environment.

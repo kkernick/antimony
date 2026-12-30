@@ -24,7 +24,7 @@ Antimony only needs help in three areas:
 An important design philosophy of Antimony is that by default, the sandbox is completely restrictive. The above `zsh` call has no access to IPC, host files, or libraries outside of those needed to run `zsh`. The onus is on the user/administrator to make the decision on what features of the host should be provided to the sandbox.
 
 ### Features
-Rather than requiring users to specify all the various requirements for a Profile, they can instead use preexisting *Features*, which encompass a collection of files, resources, and functionality under a name. There a lot of features, which you can view via `antimony info -o feature`, but the general idea is to encapsulate a common feature of an application to reduce duplication and work. Examples include:
+Rather than requiring users to specify all the various requirements for a Profile, they can instead use preexisting *Features*, which encompass a collection of files, resources, and functionality under a name. There are a lot of features, which you can view via `antimony info -o feature`, but the general idea is to encapsulate a common feature of an application to reduce duplication and work. Examples include:
 * `gtk3`, `gtk4` and `libadwaita` for the feature set of GTK applications
 * `qt5`, `qt6` and `kf6` for the feature set of QT/KDE applications.
 * `electron` for Chromium and Electron Applications
@@ -83,7 +83,7 @@ Antimony provides a set of debugging tools to help make profile creation easier.
 `strace` is a program that traces a binary, printing syscall information. You can trace an application in the sandbox using the `trace` feature:
 
 ```bash
-antimony run my_profile ---features trace
+antimony run my_profile --features trace
 ```
 
 `trace` dumps the output of `strace` to your console, and will give you a summary at the end of program execution. This report informs you of every file that the sandbox tried to access, but couldn’t because the file didn’t exist, yet the same file *does* exist on the Host. This can help pin-point files that the profile needs to run, but that the sandbox doesn’t provide. If a Feature can provide that file, they will be listed underneath the file in question, as it can be excessively permissive. Consider the following report:

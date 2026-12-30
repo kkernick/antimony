@@ -4,6 +4,3 @@ features = ["network", "pipewire", "wine"]
 
 [home]
 policy = "Enabled"
-
-[files.platform]
-rw = ["/battle.net"]

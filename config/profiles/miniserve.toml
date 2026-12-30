@@ -1,1 +1,4 @@
 features = ["network"]
+
+[ipc.network]
+bind = [8080]

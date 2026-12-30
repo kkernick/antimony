@@ -21,7 +21,7 @@ Real --> Pipewire
 
 Because many profiles require user files, such as the Wayland Socket for graphics, or folders in the user’s Home, Antimony must run the sandbox as the Real User. This is nothing novel—every application you run will run as your user—but given Antimony’s utility in minimizing personal data—there is risk that a potential sandbox escape could provide user-permissions (And access to user data).
 
-Rather than running as the user, Antimony can run the sandbox underneath a dedicated, isolated user: `antimony-sandbox`. This user has no privileges or capabilities, and would have the same permission to user files as any other user. A sufficiently hardened system with `chmod 700` on `$HOME` would block access entirely. Even on regular systems, simply denying write access to the Home folder prevents whole classes of exploits (Such as modifying the `.bashrc`).
+Rather than running as the user, Antimony can run the sandbox underneath a dedicated, isolated user: `antimony-lockdown`. This user has no privileges or capabilities, and would have the same permission to user files as any other user. A sufficiently hardened system with `chmod 700` on `$HOME` would block access entirely. Even on regular systems, simply denying write access to the Home folder prevents whole classes of exploits (Such as modifying the `.bashrc`).
 
 There are some significant caveats to consider, however:
 

@@ -74,7 +74,7 @@ With your profile created, its time to tune it and add anything discovered at Ru
 If your program uses IPC (e.g it’s a graphical application), it will likely be spawned with a helper process—`xdg-dbus-proxy`. This program spoofs the user bus used for IPC communication and only allows a subset of whitelisted options. 
 
 >[!note]
->If your profile has not brought in the proxy via features, you can do so by adding to the `owns`, `talks`, `sees`, `calls` or `portals` fields in `ipc`. 
+>If your profile has not brought in the proxy via features, you can do so by adding to the `owns`, `talks`, `sees`, `calls` or `portals` fields in `ipc.dbus`. 
 
 Run the profile with debug logging to print out the proxy’s output:
 
@@ -103,7 +103,7 @@ Denied traffic:
 [DEBUG spawn] proxy: *DENIED* (ping)
 ```
 
-For filtered and denied traffic, you can permit the IPC if you want the application to access it. For example, if you want the program to be able to access `kwallet`, then you can add `talks = ["org.kde.kwalletd"]` to the `ipc` section of the profile (Though be aware of what this entails).
+For filtered and denied traffic, you can permit the IPC if you want the application to access it. For example, if you want the program to be able to access `kwallet`, then you can add `talks = ["org.kde.kwalletd"]` to the `ipc.dbus` section of the profile (Though be aware of what this entails).
 
 For `org.freedesktop.portal` addresses, you can enable the associated Desktop Portal via `portals`, such as `portals = ["Desktop"]`.
 

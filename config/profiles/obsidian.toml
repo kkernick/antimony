@@ -1,7 +1,11 @@
-features = ["electron", "xdg-open"]
+features = ["electron", "pipewire", "xdg-open"]
 
 [home]
 policy = "Enabled"
+lock = true
 
 [ipc.dbus]
 portals = ["Documents", "FileChooser"]
+
+[files]
+passthrough = "rw"
