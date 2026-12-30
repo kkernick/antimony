@@ -41,7 +41,7 @@ pub static AT_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
 )]
 pub static CACHE_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
     let mut cache_dir = AT_HOME.join("cache");
-    if (as_effective!({ create_path(cache_dir.as_path()) }).is_err())
+    if (as_effective!(create_path(cache_dir.as_path())).is_err())
         || as_effective!(access(&cache_dir, AccessFlags::W_OK).is_err())
     {
         info!(
@@ -49,7 +49,7 @@ pub static CACHE_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
             cache_dir.display()
         );
         cache_dir = CACHE_HOME.join("antimony");
-        as_effective!({ create_path(cache_dir.as_path()).unwrap() });
+        as_effective!(create_path(cache_dir.as_path()).unwrap());
     }
     cache_dir
 });

@@ -63,7 +63,7 @@ pub fn run(
 
     let path = which("xdg-dbus-proxy")?;
 
-    if as_effective!({ create_path(sof.as_path()) })? {
+    if as_effective!(create_path(sof.as_path()))? {
         let mut libraries = get_libraries(path)?;
         libraries.merge(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;

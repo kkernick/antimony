@@ -8,7 +8,7 @@ use crate::shared::{
     profile::Profile,
     store::{Object, SYSTEM_STORE, USER_STORE},
 };
-use anyhow::anyhow;
+use anyhow::bail;
 use clap::ValueHint;
 use console::style;
 use std::fs;
@@ -49,7 +49,7 @@ impl Args {
                     (str, true)
                 }
             } else {
-                return Err(anyhow!("Not allowed to modify system store"));
+                bail!("Not allowed to modify system store");
             }
         } else if let Ok(str) = user {
             (str, false)

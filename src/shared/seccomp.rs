@@ -557,7 +557,7 @@ pub fn new(
         }
 
         let fd = if seccomp.policy == Some(Policy::Enforcing) && network.is_none() {
-            as_effective!(Result<_>, {
+            as_effective!({
                 create_parent(CACHE_DIR.join(".seccomp").as_path())?;
                 let tmp = CACHE_DIR
                     .join(".seccomp")
@@ -571,7 +571,7 @@ pub fn new(
 
                 let bpf = CACHE_DIR.join(".seccomp").join(format!("{hash}.bpf"));
                 std::fs::rename(&tmp, &bpf)?;
-                Ok(Some(File::open(&bpf)?.into()))
+                anyhow::Ok(Some(File::open(&bpf)?.into()))
             })?
         } else {
             None

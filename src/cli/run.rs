@@ -286,13 +286,13 @@ impl Args {
                 if let Err(e) = run(info, &mut self, retry) {
                     let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
-                    return Err(anyhow!(fail));
+                    bail!(fail);
                 }
             }
             Err(e) => {
                 let fail = format!("Failed to run {}: {e}", self.name);
                 log::error!("{fail}");
-                return Err(anyhow!(fail));
+                bail!(fail);
             }
         }
         Ok(())
@@ -381,7 +381,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
     let add_regular = if let Some(sandbox_args) = &info.profile.sandbox_args {
         let mut add = true;
         if sandbox_args.iter().filter(|&e| *e == "#").count() > 1 {
-            return Err(anyhow!("Conflicting features! Only one feature can use #"));
+            bail!("Conflicting features! Only one feature can use #");
         }
 
         let slice = sandbox_args.iter().position(|e| e == "#").map_or_else(
@@ -472,7 +472,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
         if let Some(mut proxy) = info.handle.get_associate("proxy")
             && proxy.alive()?.is_none()
         {
-            return Err(anyhow!("Proxy died!"));
+            bail!("Proxy died!");
         }
 
         timer!("::inotify", {
@@ -559,7 +559,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                             return retry.run();
                         }
                     }
-                    return Err(anyhow!("Sandbox terminated!"));
+                    bail!("Sandbox terminated!");
                 }
                 Ok(())
             }
@@ -609,11 +609,11 @@ pub fn as_symlink() -> Result<()> {
                 .rfind('/')
                 .map_or(name.as_str(), |i| &name[i.checked_add(1).unwrap_or(i)..]);
             if base == "antimony" {
-                return Err(anyhow!(
+                bail!(
                     "When running without a command, Antimony expects to be symlinked with the link \
                     name corresponding to the profile name, such as /usr/bin/antimony -> ~/.local/bin/bash \
                     to run the bash profile. You may want `antimony run` instead."
-                ));
+                );
             }
 
             let mut args = Args::default();
@@ -623,7 +623,7 @@ pub fn as_symlink() -> Result<()> {
             args.name = String::from(base);
             args.run()?;
         }
-        _ => return Err(anyhow!("Failed to parse arguments")),
+        _ => bail!("Failed to parse arguments"),
     }
     Ok(())
 }

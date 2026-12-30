@@ -114,7 +114,7 @@ impl super::BackingStore for Store {
     #[inline]
     fn remove(&self, name: &str, object: super::Object) -> Result<(), super::Error> {
         let path = self.path(name, object)?;
-        as_effective!({ fs::remove_file(path) })?;
+        as_effective!(fs::remove_file(path))?;
         Ok(())
     }
 

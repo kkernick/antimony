@@ -182,7 +182,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         }
 
         if let Some(direct) = &mut files.direct {
-            as_effective!(Result<()>, {
+            as_effective!({
                 for mode in FILE_MODES {
                     if let Some(files) = direct.get(&mode) {
                         files.iter().try_for_each(|(file, contents)| {
@@ -197,7 +197,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                         })?;
                     }
                 }
-                Ok(())
+                anyhow::Ok(())
             })?;
         }
     }

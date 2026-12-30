@@ -7,7 +7,7 @@ use crate::shared::{
     profile::home::{HomeLockPolicy, HomePolicy},
     utility,
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use heck::ToTitleCase;
 use inotify::{Inotify, WatchMask};
 use log::warn;
@@ -80,9 +80,9 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
                                                     }
                                                 }
                                                 Err(_) => {
-                                                    return Err(anyhow!(
+                                                    bail!(
                                                         "Error while reading events"
-                                                    ));
+                                                    );
                                                 }
                                             }
                                         }
@@ -131,7 +131,7 @@ pub fn setup(args: &mut super::Args) -> Result<Option<String>> {
                             }
                         }
                     }
-                    Err(e) => return Err(anyhow!("Failed to get lock on home folder: {e}")),
+                    Err(e) => bail!("Failed to get lock on home folder: {e}"),
                 }
             }
             if !args.run.dry {

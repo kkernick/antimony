@@ -66,7 +66,7 @@ impl Args {
 
     pub fn run(self) -> Result<()> {
         if self.hard {
-            as_effective!(Result<()>, {
+            as_effective!({
                 for cache in fs::read_dir(CACHE_DIR.as_path())? {
                     let cache = cache?.path();
                     if cache.is_dir() {
@@ -75,7 +75,7 @@ impl Args {
                         fs::remove_file(cache)?;
                     }
                 }
-                Ok(())
+                anyhow::Ok(())
             })?;
             let runtime = RUNTIME_DIR.join("antimony");
             if runtime.exists() {

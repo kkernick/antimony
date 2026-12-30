@@ -26,7 +26,7 @@ use crate::{
     },
     timer,
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 use heck::ToTitleCase;
 use inotify::{Inotify, WatchDescriptor, WatchMask};
 use landlock::ruleset::{Filesystem, Flag};
@@ -135,10 +135,10 @@ pub fn setup<'a>(
     if refresh_sof.exists() {
         if !busy(&instances) && !busy(&refresh_dir) {
             remove_directory(refresh_dir.as_path())?;
-            as_effective!(Result<()>, {
+            as_effective!({
                 remove_directory(sys_dir.as_path())?;
                 fs::rename(&refresh_sof, &sys_dir)?;
-                Ok(())
+                anyhow::Ok(())
             })?;
 
             let mut crawled =
@@ -193,10 +193,10 @@ pub fn setup<'a>(
                     sys_dir = refresh_sof;
                     instances = refresh_dir;
                 } else {
-                    return Err(anyhow!("Already refreshed! Please close active instances!"));
+                    bail!("Already refreshed! Please close active instances!");
                 }
             } else {
-                return Err(anyhow!("Already refreshed! Please close active instances!"));
+                bail!("Already refreshed! Please close active instances!");
             }
         } else {
             info!("Instance is busy. Refreshing in a new location");
@@ -211,7 +211,7 @@ pub fn setup<'a>(
         .owner(user::Mode::Real)
         .create::<temp::Directory>()?;
 
-    as_effective!({ create_path(sys_dir.as_path()) })?;
+    as_effective!(create_path(sys_dir.as_path()))?;
     let runtime = RUNTIME_STR.as_str();
 
     // Start the command.
@@ -283,7 +283,7 @@ pub fn setup<'a>(
     // If landlock is not supported
     } else {
         if landlock_enabled {
-            return Err(anyhow!("Landlock not supported!"));
+            bail!("Landlock not supported!");
         }
         if profile.landlock.is_none() {
             warn!("Landlock is not supported on this system.");

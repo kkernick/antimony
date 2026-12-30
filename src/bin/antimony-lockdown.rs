@@ -5,7 +5,7 @@
 //! but ingest a bubblewrap command and execute.
 
 use antimony::shared::{Set, confined_join, create_path, which::AntimonyWhich};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 use nix::sys::prctl::set_dumpable;
 use spawn::Spawner;
 use std::{
@@ -32,30 +32,24 @@ fn main() -> Result<()> {
     // We don't want other users running as Lockdown, since they can access the Lockdown
     // Home store.
     if real != antimony {
-        return Err(anyhow!(
-            "Only antimony is allowed to run this utility! {real} vs {antimony}"
-        ));
+        bail!("Only antimony is allowed to run this utility! {real} vs {antimony}");
     }
 
     // We only want to be running from the system installation to avoid misconfiguration.
     if fs::read_link("/proc/self/exe")? != self_path {
-        return Err(anyhow!(
-            "Lockdown must be run from the system installation!"
-        ));
+        bail!("Lockdown must be run from the system installation!");
     }
 
     // We want to ensure we are actually running as the lockdown-user, otherwise
     // this doesn't confer any security benefit.
     if effective != lockdown {
-        return Err(anyhow!(
-            "Lockdown user is not configured correctly! {effective} vs {lockdown}"
-        ));
+        bail!("Lockdown user is not configured correctly! {effective} vs {lockdown}");
     }
 
     // The Lockdown user has to make the HOME itself.
     if let Ok(home) = env::var("LOCKDOWN_HOME") {
         let path = confined_join(Path::new("/usr/share/antimony/lockdown"), &home)?;
-        as_effective!({ create_path(path.as_path()) })?;
+        as_effective!(create_path(path.as_path()))?;
     }
 
     // Digest the arguments and pass them to bubblewrap.

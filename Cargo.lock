@@ -215,7 +215,7 @@ dependencies = [
  "heck",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -677,7 +677,7 @@ checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
 ]
 
 [[package]]
@@ -744,7 +744,7 @@ checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 [[package]]
 name = "spawn"
 version = "1.0.0"
-source = "git+https://github.com/kkernick/spawn#a5d7c7d81a05071101c1e678f60077be22a302a2"
+source = "git+https://github.com/kkernick/spawn#c624e26ea88d15007689914e409af17c7f93ff5a"
 dependencies = [
  "bitcode",
  "caps",
@@ -778,9 +778,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.12"
+version = "3.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
+checksum = "eb102dd243519ded5f695c9d8e4dcf10756668fc35e65f6ed224d41b6f616c01"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -790,7 +790,7 @@ dependencies = [
 [[package]]
 name = "temp"
 version = "1.0.0"
-source = "git+https://github.com/kkernick/temp#49ccf1b86e7a87ee6441e9edf9990285f004de18"
+source = "git+https://github.com/kkernick/temp#422d8b0ac9053569064d7b305f3ea1ebe5abf8a7"
 dependencies = [
  "fastrand",
  "log",
@@ -825,7 +825,7 @@ checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "unicode-ident",
 ]
 
@@ -884,7 +884,7 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 [[package]]
 name = "user"
 version = "0.1.0"
-source = "git+https://github.com/kkernick/user#a140acb65e24a32558312008f06cc95f5f67f4ab"
+source = "git+https://github.com/kkernick/user#2e7f05e4edf304b834a89c5c45148df67a9615bc"
 dependencies = [
  "nix",
  "parking_lot",

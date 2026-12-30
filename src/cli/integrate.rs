@@ -11,7 +11,7 @@ use crate::shared::{
     remove_file, validate_name,
     which::{AntimonyWhich, which},
 };
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::{ValueEnum, ValueHint};
 use heck::ToTitleCase;
 use log::{info, warn};
@@ -349,7 +349,7 @@ pub fn format_desktop(
 
     let antimony_desktop = out_path.join(format!("{name}.desktop"));
     if antimony_desktop.exists() && !cmd.overwrite {
-        return Err(anyhow!("Desktop file already exists!"));
+        bail!("Desktop file already exists!");
     }
 
     let desktop =
@@ -485,7 +485,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
         )?;
     } else if cmd.create_desktop {
         if out.exists() && !cmd.overwrite {
-            return Err(anyhow!("Desktop file already exists!"));
+            bail!("Desktop file already exists!");
         }
 
         let mut contents: Vec<String> = vec![

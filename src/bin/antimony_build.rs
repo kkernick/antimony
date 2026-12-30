@@ -2,7 +2,7 @@
 //! This is just a cargo wrapper that uses predefined values.
 
 use antimony::shared::{env::HOME_PATH, which::AntimonyWhich};
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 use clap::Parser;
 use spawn::{Spawner, StreamMode};
 use std::{env, fs};
@@ -80,7 +80,7 @@ fn main() -> Result<()> {
         let status = handle.wait_and()?;
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
-            return Err(anyhow!("Failed to build instrumented binary: {e}"));
+            bail!("Failed to build instrumented binary: {e}");
         }
 
         let instrumented = format!("{target_dir}/{target}/release/antimony");
@@ -102,7 +102,7 @@ fn main() -> Result<()> {
         let status = handle.wait_and()?;
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
-            return Err(anyhow!("Failed to refresh with binary: {e}"));
+            bail!("Failed to refresh with binary: {e}");
         }
 
         let profiles = fs::read_dir(HOME_PATH.join(".local").join("bin"))?.filter_map(|e| {
@@ -132,7 +132,7 @@ fn main() -> Result<()> {
         let status = handle.wait_and()?;
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
-            return Err(anyhow!("Failed to benchmark with binary: {e}"));
+            bail!("Failed to benchmark with binary: {e}");
         }
 
         eprintln!("Compiling Final Binary");
@@ -159,7 +159,7 @@ fn main() -> Result<()> {
         let status = handle.wait_and()?;
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
-            return Err(anyhow!("Failed to compile final binary: {e}"));
+            bail!("Failed to compile final binary: {e}");
         }
     } else {
         eprintln!("Compiling Binary");
@@ -178,7 +178,7 @@ fn main() -> Result<()> {
         let status = handle.wait_and()?;
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
-            return Err(anyhow!("Failed to compile binary: {e}"));
+            bail!("Failed to compile binary: {e}");
         }
     }
 

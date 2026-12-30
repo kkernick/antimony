@@ -2,7 +2,7 @@
 //! Protected Hardlinks enforced by the system.
 
 use antimony::fab::lib::add_sof;
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use nix::unistd::Uid;
 use rayon::prelude::*;
 use std::{
@@ -18,13 +18,11 @@ fn main() -> Result<()> {
     let antimony = metadata("/usr/bin/antimony")?.uid();
     let effective = user::USER.effective.as_raw();
     if user::USER.real != Uid::from(antimony) {
-        return Err(anyhow!("Must be called by Antimony!"));
+        bail!("Must be called by Antimony!");
     }
 
     if user::USER.effective != Uid::from(antimony) {
-        return Err(anyhow!(
-            "Writer not run as effective! {effective} vs {antimony}"
-        ));
+        bail!("Writer not run as effective! {effective} vs {antimony}");
     }
 
     let mut args: VecDeque<String> = env::args().collect();
@@ -45,7 +43,7 @@ fn main() -> Result<()> {
             }
         });
         if failed.load(Ordering::Relaxed) {
-            return Err(anyhow!("Failed to populate the SOF"));
+            bail!("Failed to populate the SOF");
         }
         Ok(())
     } else {

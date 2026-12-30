@@ -3,7 +3,7 @@
 //! Why? Because parsing xdg-open is a pain, and overwhelms our script parser.
 //! The previous solution was adding a simplified xdg-open through a direct file.
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 use dbus::{
     Message,
     arg::Variant,
@@ -16,7 +16,7 @@ use std::{collections::HashMap, env, fs::File, os::fd::OwnedFd, path::Path, time
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
     let Some(arg) = args.get(1) else {
-        return Err(anyhow!("Invalid command line!"));
+        bail!("Invalid command line!");
     };
 
     let (uri, member) = if Path::new(arg).exists() {
@@ -44,7 +44,7 @@ fn main() -> Result<()> {
                 .send_with_reply_and_block(msg.append3("", fd, args), Duration::from_mins(1))?;
         }
     } else {
-        return Err(anyhow!("Failed to send message to OpenURI Portal!"));
+        bail!("Failed to send message to OpenURI Portal!");
     }
 
     Ok(())

@@ -19,7 +19,7 @@ use antimony::{
         seccomp::{get_num, receive_fd},
     },
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use nix::{
     errno::Errno,
@@ -475,9 +475,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
         let connection = match receive_fd(&listener) {
             Ok(connection) => connection,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => {
-                return Err(anyhow!("Failed to receive fd: {e}"));
-            }
+            Err(e) => bail!("Failed to receive fd: {e}"),
         };
         if let Some((fd, name)) = connection {
             println!("New connection established with {name}!");

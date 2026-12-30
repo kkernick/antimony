@@ -15,7 +15,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         return Ok(());
     }
 
-    as_effective!({ create_parent(cmd_cache.as_path()) })?;
+    as_effective!(create_parent(cmd_cache.as_path()))?;
 
     let mut info = FabInfo {
         profile: &mut args.profile,

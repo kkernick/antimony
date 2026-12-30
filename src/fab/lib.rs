@@ -21,7 +21,7 @@ use crate::{
     },
     timer,
 };
-use anyhow::{Result, anyhow};
+use anyhow::{Result, bail};
 use dashmap::iter_set::OwningIter;
 use heck::ToTitleCase;
 use landlock::ruleset::Filesystem;
@@ -194,7 +194,7 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
             .spawn()?
             .wait()?;
         if code != 0 {
-            return Err(anyhow!("Failed to create SOF via writer: {code}"));
+            bail!("Failed to create SOF via writer: {code}");
         }
     } else {
         let failures = libraries
@@ -209,7 +209,7 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
             })
             .count();
         if failures > 0 {
-            return Err(anyhow!("Failed to add {failures} libraries to the SOF"));
+            bail!("Failed to add {failures} libraries to the SOF");
         }
     }
     Ok(())
@@ -420,7 +420,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
         let sof = info.sys_dir.join("sof");
         let cache = timer!("::setup", {
-            as_effective!(Result<PathBuf>, {
+            as_effective!({
                 let cache = CACHE_DIR.join(".lib");
                 create_path(cache.as_path())?;
                 create_path(sof.as_path())?;
@@ -430,7 +430,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     let shared = cache.join("shared");
                     create_path(shared.as_path())?;
                 }
-                Ok(cache)
+                anyhow::Ok(cache)
             })?
         });
 
@@ -471,7 +471,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
                     if in_lib(dir.as_ref()) {
                         let sof_path = sof.join(dir.trim_prefix('/'));
-                        as_effective!({ create_path(sof_path.as_path()) })?;
+                        as_effective!(create_path(sof_path.as_path()))?;
                     } else if !home && let Some(policy) = info.policy {
                         policy.update(dir.as_str(), allowed);
                     }
