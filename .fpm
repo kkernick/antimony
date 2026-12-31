@@ -39,3 +39,12 @@
 
 ./install/antimony=/etc/apparmor.d/antimony
 ./install/antimony-ping.service=/usr/lib/systemd/user/antimony-ping.service
+./install/antimony-refresh-daily.service=/usr/lib/systemd/system/antimony-refresh-daily.service
+./install/antimony-refresh-weekly.service=/usr/lib/systemd/system/antimony-refresh-weekly.service
+./install/antimony-refresh-daily.timer=/usr/lib/systemd/system/antimony-refresh-daily.timer
+./install/antimony-refresh-weekly.timer=/usr/lib/systemd/system/antimony-refresh-weekly.timer
+
+
+./hooks/pm/refresh=/usr/share/antimony/hooks/refresh
+./hooks/pm/apt.conf=/etc/apt/apt.conf.d/95antimony
+./hooks/pm/pacman.hook=/usr/share/libalpm/hooks/antimony-refresh.hook

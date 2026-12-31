@@ -37,7 +37,6 @@ use {
         path::{Path, PathBuf},
         process,
     },
-    user::USER,
 };
 
 #[derive(Default, Copy, Clone)]
@@ -197,7 +196,7 @@ pub fn privileged() -> bool {
     if CONFIG_FILE.is_privileged() {
         true
     } else if let Ok(meta) = metadata(AT_HOME.as_path()) {
-        meta.uid() == USER.real.as_raw()
+        meta.uid() == user::user().real.as_raw()
     } else {
         false
     }

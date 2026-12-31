@@ -5,21 +5,46 @@ use {
     log::{info, warn},
     nix::{
         libc::getpwuid,
-        unistd::{AccessFlags, access},
+        unistd::{AccessFlags, Uid, User, access},
     },
     std::{
         env,
         ffi::CStr,
+        fs::metadata,
+        os::unix::fs::MetadataExt,
         path::{Path, PathBuf},
         sync::LazyLock,
     },
-    user::{SETUID, USER, as_effective},
+    user::as_effective,
     which::which,
 };
 
+/// Get the UID of antimony. If it doesn't exist, fallback to a placeholder
+pub static AT_UID: LazyLock<Uid> = LazyLock::new(|| {
+    // Try and get the name directly
+    if let Ok(Some(uid)) = User::from_name("antimony") {
+        uid.uid
+    //Fallback to binary ownership
+    } else if let Ok(data) = metadata("/usr/bin/antimony")
+        && let uid = data.uid()
+        && uid != 0
+    {
+        Uid::from_raw(uid)
+    // Fallback to nobody
+    } else if let Ok(Some(uid)) = User::from_name("nobody") {
+        uid.uid
+    // Fallback to root
+    } else {
+        Uid::from_raw(0)
+    }
+});
+
 /// Antimony's home folder is where configuration/caches are stored
 pub static AT_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-    let path = if !*SETUID && let Ok(path) = env::var("AT_HOME") {
+    let user = user::user();
+    let path = if user.effective != *AT_UID
+        && let Ok(path) = env::var("AT_HOME")
+    {
         PathBuf::from(path)
     } else {
         PathBuf::from("/usr/share/antimony".to_owned())
@@ -74,7 +99,7 @@ pub static HOME_PATH: LazyLock<PathBuf> = LazyLock::new(|| PathBuf::from(HOME.as
 
 /// The runtime directory, as a String.
 pub static RUNTIME_STR: LazyLock<String> = LazyLock::new(|| {
-    let runtime = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", user::USER.real));
+    let runtime = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", user::user().real));
 
     if Path::new(&runtime).exists() {
         runtime
@@ -88,7 +113,7 @@ pub static RUNTIME_DIR: LazyLock<PathBuf> = LazyLock::new(|| PathBuf::from(RUNTI
 
 /// The user's name. We don't trust the USER variable, and instead lookup the name from the Real UID.
 pub static USER_NAME: LazyLock<String> = LazyLock::new(|| unsafe {
-    let passwd = getpwuid(USER.real.as_raw());
+    let passwd = getpwuid(user::user().real.as_raw());
 
     // This happens if we don't have a /etc/passwd (i.e. within Antimony itself)
     if passwd.is_null() || (*passwd).pw_name.is_null() {
@@ -132,5 +157,5 @@ pub static EDITOR: LazyLock<String> = LazyLock::new(|| {
 });
 
 pub static SESSION_BUS: LazyLock<String> = LazyLock::new(|| {
-    env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_else(|_| format!("unix:path=/run/user/{}/bus", user::USER.real))
+    env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_else(|_| format!("unix:path=/run/user/{}/bus", user::user().real))
 });

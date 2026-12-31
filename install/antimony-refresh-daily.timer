@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Anitmony's Run Cache Daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

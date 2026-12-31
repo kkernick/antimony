@@ -2,14 +2,14 @@
 //! This is just a cargo wrapper that uses predefined values.
 
 use {
-    antimony::shared::{env::HOME_PATH, which::AntimonyWhich},
+    antimony::shared::which::AntimonyWhich,
     anyhow::{Result, bail},
     clap::Parser,
     spawn::{
         S, Spawner,
         StreamMode::{self, Discard, Pipe},
     },
-    std::{env, fs},
+    std::env,
 };
 
 #[derive(Parser)]
@@ -91,7 +91,7 @@ fn main() -> Result<()> {
 
         eprintln!("Performing Refresh Profiling");
         let mut handle = Spawner::abs(&instrumented)
-            .args(["refresh", "--hard"])
+            .args(["refresh", "--system"])
             .new_privileges(true)
             .preserve_env(true)
             .env(
@@ -106,36 +106,6 @@ fn main() -> Result<()> {
         if status != 0 {
             let e = handle.error_all().unwrap_or_default();
             bail!("Failed to refresh with binary: {e}");
-        }
-
-        let profiles = fs::read_dir(HOME_PATH.join(".local").join("bin"))?.filter_map(|e| {
-            if let Ok(entry) = e
-                && let Ok(link) = entry.path().read_link()
-                && &link == "/usr/bin/antimony"
-            {
-                Some(entry.file_name().to_string_lossy().into_owned())
-            } else {
-                None
-            }
-        });
-
-        eprintln!("Performing Benchmark Profiling");
-        let mut handle = Spawner::abs(format!("{root}/scripts/cargo-bencher"))
-            .args(profiles)
-            .args(["--recipe", &instrumented, "--", "--bench", "real"])
-            .new_privileges(true)
-            .preserve_env(true)
-            .env(
-                "LLVM_PROFILE_FILE",
-                format!("{target_dir}/pgo-profiles/antimony_%m_%p.profraw"),
-            )
-            .error(StreamMode::Pipe)
-            .output(StreamMode::Log(log::Level::Info))
-            .spawn()?;
-        let status = handle.wait_and()?;
-        if status != 0 {
-            let e = handle.error_all().unwrap_or_default();
-            bail!("Failed to benchmark with binary: {e}");
         }
 
         eprintln!("Compiling Final Binary");

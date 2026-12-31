@@ -107,7 +107,7 @@ pub enum Error {
 pub struct Profile {
     /// The name of the profile. If not present, the argument passed
     /// to run/refresh is used (i.e chromium in antimony run chromium)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
 
     /// The path to the application

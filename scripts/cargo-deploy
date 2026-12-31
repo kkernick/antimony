@@ -105,4 +105,9 @@ if [[ -d /usr/lib/systemd/user ]]; then
     systemctl --user daemon-reload
 fi
 
+if [[ -d /usr/lib/systemd/system ]]; then
+    sudo cp -rv install/antimony-refresh* /usr/lib/systemd/system
+    sudo systemctl daemon-reload
+fi
+
 $exec refresh

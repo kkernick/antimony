@@ -24,7 +24,7 @@ use {
         os::unix::fs::symlink,
         path::Path,
     },
-    user::{Mode, USER, UserScope},
+    user::{Mode, UserScope},
 };
 
 #[allow(clippy::struct_excessive_bools)]
@@ -509,12 +509,13 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
             fs::write(shadow_path, shadow.join("\n"))?;
         }
 
+        let user = user::user();
         let service_vec = |config: bool| -> Vec<_> {
             let mut description = format!("Description=Run {name} under Antimony");
             if config {
                 description.push_str(" with Configuration %i");
             }
-            let mut after = format!("After=run-user-{}.mount\n", USER.real);
+            let mut after = format!("After=run-user-{}.mount\n", user.real);
             if let Some(ipc) = &profile.ipc
                 && let Some(dbus) = &ipc.dbus
                 && let Some(portals) = &dbus.portals
@@ -523,7 +524,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
                 after.push_str("After=xdg-document-portal.service\n");
             }
 
-            let requires = format!("Requires=run-user-{}.mount", USER.real);
+            let requires = format!("Requires=run-user-{}.mount", user.real);
             let environment = format!("Environment=DBUS_SESSION_BUS_ADDRESS={}", SESSION_BUS.as_str());
             let mut exec = format!("ExecStart=antimony run {name}");
             if config {

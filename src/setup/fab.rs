@@ -3,7 +3,10 @@
 use {
     crate::{
         fab::{self, FabInfo},
-        shared::{create_parent, env::USER_NAME},
+        shared::{
+            create_parent,
+            env::{AT_UID, USER_NAME},
+        },
         timer,
     },
     anyhow::Result,
@@ -11,13 +14,17 @@ use {
 };
 
 pub fn setup(args: &mut super::Args) -> Result<()> {
-    // The fabricators are cached, but on disk.
-    let cmd_cache = args.sys_dir.join(USER_NAME.as_str()).join("cmd.cache");
-    if cmd_cache.exists() && args.handle.cache_read(&cmd_cache).is_ok() {
-        return Ok(());
-    }
-
-    as_effective!(create_parent(cmd_cache.as_path()))?;
+    let cmd_cache = if user::user().real == *AT_UID {
+        None
+    } else {
+        // The fabricators are cached, but on disk.
+        let cmd_cache = args.sys_dir.join(USER_NAME.as_str()).join("cmd.cache");
+        if cmd_cache.exists() && args.handle.cache_read(&cmd_cache).is_ok() {
+            return Ok(());
+        }
+        as_effective!(create_parent(cmd_cache.as_path()))?;
+        Some(cmd_cache)
+    };
 
     let mut info = FabInfo {
         profile: &mut args.profile,
@@ -41,7 +48,10 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         Ok(())
     })?;
 
-    as_effective!(args.handle.cache_write(&cmd_cache))?;
+    // If we're running entirely as antimony, don't write the cache
+    if let Some(cmd_cache) = cmd_cache {
+        as_effective!(args.handle.cache_write(&cmd_cache))?;
+    }
 
     Ok(())
 }

@@ -4,7 +4,6 @@
 use {
     antimony::fab::lib::add_sof,
     anyhow::{Result, anyhow, bail},
-    nix::unistd::Uid,
     rayon::prelude::*,
     std::{
         collections::VecDeque,
@@ -18,12 +17,15 @@ use {
 
 fn main() -> Result<()> {
     let antimony = metadata("/usr/bin/antimony")?.uid();
-    let effective = user::USER.effective.as_raw();
-    if user::USER.real != Uid::from(antimony) {
+    let user = user::user();
+    let effective = user.effective.as_raw();
+    let real = user.real.as_raw();
+
+    if real != antimony {
         bail!("Must be called by Antimony!");
     }
 
-    if user::USER.effective != Uid::from(antimony) {
+    if effective != antimony {
         bail!("Writer not run as effective! {effective} vs {antimony}");
     }
 

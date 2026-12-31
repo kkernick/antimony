@@ -315,7 +315,7 @@ pub fn resolve(mut string: Cow<'_, str>) -> Cow<'_, str> {
                     // These values may not be defined in the environment, but have explicit
                     // values Antimony can fill.
                     let val = match var_name.as_str() {
-                        "UID" => format!("{}", user::USER.real),
+                        "UID" => format!("{}", user::user().real),
                         "AT_HOME" => AT_HOME.display().to_string(),
                         "XDG_CONFIG_HOME" => CONFIG_HOME.display().to_string(),
                         "XDG_DATA_HOME" => DATA_HOME.display().to_string(),

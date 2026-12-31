@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Anitmony's Run Cache Weekly
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/antimony refresh --system
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refresh Antimony's system definitions after any package transaction.
+BIN=/usr/bin/antimony
+
+# The hooks also fire while Antimony itself is being installed or removed;
+# there is nothing to refresh if the binary isn't there (yet/anymore).
+[ -x "$BIN" ] || exit 0
+
+"$BIN" refresh --system || :
+
+exit 0

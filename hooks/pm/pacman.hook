@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = *
+
+[Action]
+Description = Refreshing Antimony definitions...
+When = PostTransaction
+Exec = /usr/share/antimony/hooks/refresh

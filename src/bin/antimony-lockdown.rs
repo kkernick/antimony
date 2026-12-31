@@ -18,15 +18,16 @@ use {
         },
         path::{Path, PathBuf},
     },
-    user::{USER, as_effective},
+    user::as_effective,
 };
 
 fn main() -> Result<()> {
     set_dumpable(false)?;
 
     let self_path = PathBuf::from(utility("lockdown"));
-    let real = USER.real.as_raw();
-    let effective = USER.effective.as_raw();
+    let user = user::user();
+    let real = user.real.as_raw();
+    let effective = user.effective.as_raw();
 
     let antimony = metadata("/usr/bin/antimony")?.uid();
     let lockdown = self_path.metadata()?.uid();

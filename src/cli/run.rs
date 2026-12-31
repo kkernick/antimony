@@ -8,7 +8,7 @@ use {
         setup::{self, setup},
         shared::{
             atomic_write,
-            env::SESSION_BUS,
+            env::{AT_UID, SESSION_BUS, USER_NAME},
             profile::{
                 files::FileMode,
                 home::{HomeLockPolicy, HomePolicy},
@@ -290,12 +290,13 @@ impl Args {
 
         #[cfg(not(debug_assertions))]
         match setup(&name, &mut self, refresh) {
-            Ok(info) =>
+            Ok(info) => {
                 if let Err(e) = run(info, &mut self, retry) {
                     let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
                     bail!(fail);
-                },
+                }
+            }
             Err(e) => {
                 let fail = format!("Failed to run {}: {e}", self.name);
                 log::error!("{fail}");
@@ -325,7 +326,9 @@ impl Args {
     /// ## Errors
     ///
     /// If the profile cannot be run
-    pub fn refresh(self) -> Result<()> { self.run_deferred(true) }
+    pub fn refresh(self) -> Result<()> {
+        self.run_deferred(true)
+    }
 
     /// Create run arguments from subcommand passthrough.
     ///
@@ -359,8 +362,10 @@ impl Args {
 #[allow(clippy::missing_panics_doc, clippy::too_many_lines, clippy::unwrap_used)]
 pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
     // Add landlock
-    if let Some(policy) = &info.policy {
-        let landlock_path = info.sys_dir.join("ll.policy");
+    if let Some(policy) = &info.policy
+        && user::user().real != *AT_UID
+    {
+        let landlock_path = info.sys_dir.join(USER_NAME.as_str()).join("ll.policy");
         if !landlock_path.exists() {
             let policy_string = bitcode::serialize(&policy)?;
             as_effective!(atomic_write(&landlock_path, &policy_string))?;

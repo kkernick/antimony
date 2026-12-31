@@ -157,28 +157,16 @@ impl Args {
                             }
                         };
 
-                        // Entries without a name are stale (they predate the name
-                        // field, or were dumped while it was being dropped).
-                        // Refreshing them would resolve the profile as unnamed,
-                        // so skip them rather than crawling with an empty name.
-                        if p.name.is_empty() {
-                            log::warn!(
-                                "Skipping unnamed cache store profile {hash}; run `antimony refresh` to repopulate it"
-                            );
-                            continue;
-                        }
+                        let mut args = run::Args {
+                            dry: true,
+                            refresh: true,
+                            ..Default::default()
+                        };
+                        let retry = args.clone();
 
                         println!("Refreshing {} ({})", style(&hash).bold(), p.name);
-                        setup_with(
-                            p,
-                            &hash,
-                            &mut run::Args {
-                                dry: true,
-                                refresh: true,
-                                ..Default::default()
-                            },
-                            true,
-                        )?;
+                        let info = setup_with(p, &hash, &mut args, true)?;
+                        run::run(info, &mut args, retry)?;
                     }
                 }
             } else {

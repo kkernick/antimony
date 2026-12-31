@@ -14,7 +14,7 @@ use {
             StaticHash, ThreadSet,
             config::CONFIG_FILE,
             confined_join, create_parent, create_path,
-            env::{AT_HOME, CACHE_DIR, HOME},
+            env::{AT_HOME, AT_UID, CACHE_DIR, HOME},
             find::{self, WildcardFilter},
             sortvec::SortVec,
             store::{CACHE_STORE, Object},
@@ -172,7 +172,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
 /// For `SetUID` systems, we delegate writing to the privileged writer. Otherwise,
 /// we use a simple loop.
 pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
-    if *user::SETUID {
+    if user::user().effective == *AT_UID {
         let code = Spawner::abs(utility("writer"))
             .new_privileges(true)
             .mode(Mode::Effective)

@@ -8,6 +8,8 @@ use {
     anyhow::Result,
     clap::Parser,
     nix::sys::prctl::set_dumpable,
+    std::env,
+    user::Mode,
 };
 
 fn main() -> Result<()> {
@@ -23,7 +25,16 @@ fn main() -> Result<()> {
     // We cannot account for it, and up until now the solution has been simply
     // to choke hot-loops with our thread-safe `as_real` macros. Performance
     // considerations require us to change how Antimony operates.
-    user::set(user::Mode::Real)?;
+    if user::user().real.is_root() {
+        // No thread pool has been installed, nor any ENVs tracking state.
+        // We don't want root access.
+        unsafe {
+            user::drop(Mode::Effective)?;
+            env::set_var("HOME", "/tmp");
+        }
+    } else {
+        user::set(user::Mode::Real)?;
+    }
 
     notify::init()?;
     notify::set_notifier(Box::new(shared::logger))?;

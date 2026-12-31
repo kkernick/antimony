@@ -21,7 +21,7 @@ use {
         os::fd::{AsRawFd, OwnedFd},
         path::Path,
     },
-    user::{USER, as_effective},
+    user::as_effective,
 };
 
 /// Open a file and pass it as executable to the sandbox.
@@ -138,7 +138,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         && let Some(policy) = home.policy
         && policy == HomePolicy::Enabled
     {
-        let suffix = format!("{}/{}", USER.real.as_raw(), args.profile.name);
+        let suffix = format!("{}/{}", user::user().real.as_raw(), args.profile.name);
         let path = format!("/usr/share/antimony/lockdown/{suffix}");
         args.handle.env_i("LOCKDOWN_HOME", suffix);
         args.handle.args_i(["--bind", &path, "/home/antimony"]);
