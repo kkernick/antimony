@@ -53,6 +53,10 @@ pub struct Hooks {
 
     /// The parent Hook is an Attached Pre-Hook who controls the lifespan of the
     /// sandbox. When the parent dies, the sandbox does.
+    ///
+    /// Note that processing a parent hook spawns the sandbox immediately, so
+    /// any prerequisites the sandbox needs (e.g., files watched via inotify)
+    /// must be in place before processing it.
     pub parent: Option<Hook>,
 
     /// Inherit Hooks from other profiles, or from the parent profile

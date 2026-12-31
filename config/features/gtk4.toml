@@ -1,6 +1,6 @@
 name = "gtk4"
 description = "For GTK4 applications"
-requires = ["accessibility", "dri", "fonts", "gdk-pixbuf", "glycin", "mime", "themes", "vulkan", "wayland"]
+requires = ["accessibility", "dri", "fonts", "gdk-pixbuf", "mime", "themes", "vulkan", "wayland"]
 
 [environment]
 GTK_A11Y = "none"

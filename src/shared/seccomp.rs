@@ -360,7 +360,7 @@ impl seccomp::notify::Notifier for Notifier {
 }
 
 /// The system + bubblewrap definitions.
-type PolicyPair = (Set<i32>, Set<i32>);
+type PolicyPair = (SortVec<i32>, SortVec<i32>);
 
 /// Calls that need to be notifying when we're monitoring networking
 const NETWORK_CALLS: [&str; 3] = ["connect", "sendto", "sendmmsg"];
@@ -436,21 +436,30 @@ const REAPER_CALLS: [&str; 49] = [
 
 /// Get all syscalls for the profile.
 #[must_use]
-pub fn get_calls(name: &str, p_binaries: &SortVec<String>, network: Option<Policy>) -> PolicyPair {
-    let mut syscalls = Set::default();
-    let mut bwrap = Set::default();
+pub fn get_calls(
+    name: &str,
+    p_binaries: &Option<SortVec<String>>,
+    network: Option<Policy>,
+) -> PolicyPair {
+    let mut syscalls = SortVec::default();
+    let mut policy = SeccompPolicy::load(name);
 
-    let policy = SeccompPolicy::load(name);
-    let mut binaries = policy.binaries.keys().cloned().collect::<Set<_>>();
-    for b in p_binaries {
-        binaries.insert(b.clone());
+    // Extra syscalls are the one only needed by the sandbox harness (i.e bwrap)
+    let mut extra = SortVec::default();
+
+    if let Some(binaries) = &p_binaries {
+        for b in binaries {
+            if let Some(pair) = policy.binaries.remove_entry(b) {
+                syscalls.merge(pair.1);
+            }
+        }
     }
 
-    for bin in &binaries {
-        if let Some(calls) = policy.binaries.get(bin) {
-            syscalls.extend(calls.iter().copied());
+    for (bin, calls) in policy.binaries {
+        if bin.ends_with("bwrap") {
+            extra.merge(calls);
         } else {
-            warn!("{bin} not found in the SECCOMP store");
+            syscalls.merge(calls);
         }
     }
 
@@ -463,9 +472,7 @@ pub fn get_calls(name: &str, p_binaries: &SortVec<String>, network: Option<Polic
         }
     }
 
-    bwrap = bwrap.difference(&syscalls).copied().collect();
-
-    (syscalls, bwrap)
+    (syscalls, extra)
 }
 
 /// Return a new Policy
@@ -485,6 +492,7 @@ pub fn new(
     seccomp: &mut Option<Seccomp>,
     binaries: &Option<SortVec<String>>,
     lockdown: bool,
+    proxy: bool,
     network: Option<Policy>,
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
     let seccomp = seccomp.get_or_insert_default();
@@ -493,13 +501,11 @@ pub fn new(
         Cow::Owned(format!("{name}-{config}"))
     });
 
-    let (mut syscalls, bwrap) =
+    let (mut syscalls, extras) =
         if let Ok(bytes) = CACHE_STORE.borrow().bytes(&name, Object::Seccomp) {
             bitcode::decode(&bytes)?
         } else {
-            let (syscalls, bwrap) = binaries
-                .as_ref()
-                .map_or_default(|binaries| get_calls(&name, binaries, network));
+            let (syscalls, bwrap) = get_calls(&name, binaries, network);
             CACHE_STORE.borrow().dump(
                 &name,
                 Object::Seccomp,
@@ -522,7 +528,7 @@ pub fn new(
         if notify || network.is_some() {
             filter.set_notifier(Notifier::new(
                 instance.full().join("monitor"),
-                name.into_owned(),
+                name.to_string(),
             ));
         }
 
@@ -547,6 +553,12 @@ pub fn new(
             }
             audit
         };
+
+        if !allow {
+            for allow in allowed.iter() {
+                from_string(allow, &mut filter, Action::Allow)?;
+            }
+        }
 
         // If we are already default notifying, then stripping it from the syscall list
         // is sufficient already; otherwise, add a notify rule.
@@ -577,13 +589,9 @@ pub fn new(
             None
         };
 
-        for syscall in bwrap {
-            filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
-        }
-
         if !allow {
-            for allow in allowed.iter() {
-                from_string(allow, &mut filter, Action::Allow)?;
+            for syscall in extras {
+                filter.add_rule(Action::Allow, Syscall::from_number(syscall))?;
             }
         }
 
@@ -599,13 +607,14 @@ pub fn new(
             .map(String::from)
             .collect::<Set<_>>();
 
-        if let Some(denied) = &seccomp.denied {
+        // The proxy's internal filter cannot be modified
+        if !proxy && let Some(denied) = &seccomp.denied {
             for deny in denied {
                 reaper_filter.insert(deny.clone());
             }
         }
 
-        let out = sys_dir.join("seccomp.filter");
+        let out = sys_dir.join(name.as_ref()).with_added_extension("filter");
         if !out.exists() {
             as_effective!(atomic_write(&out, &bitcode::encode(&reaper_filter)))?;
         }

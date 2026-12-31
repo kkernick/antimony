@@ -440,7 +440,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
             info.handle.new_privileges_i(true);
         }
 
-        if let Some(hooks) = &mut info.profile.hooks {
+        let parent = if let Some(hooks) = &mut info.profile.hooks {
             if let Some(pre) = &mut hooks.pre {
                 log::info!("Processing pre-hooks");
                 for hook in pre {
@@ -456,21 +456,10 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                         .ok_or_else(|| anyhow!("hook returned no handle"))?;
                 }
             }
-
-            // Attaching to the parent means info.handle becomes the parent
-            if let Some(mut parent) = hooks.parent.take() {
-                info.handle = parent
-                    .process(
-                        Some(info.handle),
-                        &info.name,
-                        &info.sys_dir.to_string_lossy(),
-                        info.instance.name(),
-                        &info.home,
-                        true,
-                    )?
-                    .ok_or_else(|| anyhow!("hook returned no handle"))?;
-            }
-        }
+            hooks.parent.take()
+        } else {
+            None
+        };
 
         // Ensure the proxy didn't die.
         if let Some(mut proxy) = info.handle.get_associate("proxy")
@@ -490,12 +479,28 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                             && let Some(name) = name.to_str()
                             && name == *watch
                         {
+                            log::debug!("Watch for {name} completed");
                             info.watches.remove(&event.wd);
                         }
                     }
                 }
             }
         });
+
+        // Run the parent hook; because the parent spawns the sandbox as part of its association dance, we
+        // do this *after* inotify to ensure the bus is still running.
+        if let Some(mut parent) = parent {
+            info.handle = parent
+                .process(
+                    Some(info.handle),
+                    &info.name,
+                    &info.sys_dir.to_string_lossy(),
+                    info.instance.name(),
+                    &info.home,
+                    true,
+                )?
+                .ok_or_else(|| anyhow!("hook returned no handle"))?;
+        }
 
         let mut handle = timer!("::spawn", info.handle.spawn())?;
         mem::flush();

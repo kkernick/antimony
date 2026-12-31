@@ -4,7 +4,7 @@
 //! This is achieved by having a setuid owned by the lockdown that does nothing
 //! but ingest a bubblewrap command and execute.
 
-use antimony::shared::{Set, confined_join, create_path, which::AntimonyWhich};
+use antimony::shared::{Set, confined_join, create_path, utility, which::AntimonyWhich};
 use anyhow::{Result, bail};
 use nix::sys::prctl::set_dumpable;
 use spawn::Spawner;
@@ -22,7 +22,7 @@ use user::{USER, as_effective};
 fn main() -> Result<()> {
     set_dumpable(false)?;
 
-    let self_path = PathBuf::from("/usr/share/antimony/utilities/antimony-lockdown");
+    let self_path = PathBuf::from(utility("lockdown"));
     let real = USER.real.as_raw();
     let effective = USER.effective.as_raw();
 

@@ -411,29 +411,29 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         }
 
         if !args.run.dry {
-            if args.profile.seccomp.is_some() {
-                let network = ipc.network.as_ref().map_or((None, None, None), |network| {
-                    (
-                        network.monitor,
-                        network.allowed.clone(),
-                        network.denied.clone(),
-                    )
-                });
+            let network = ipc.network.as_ref().map_or((None, None, None), |network| {
+                (
+                    network.monitor,
+                    network.allowed.clone(),
+                    network.denied.clone(),
+                )
+            });
 
-                seccomp::install_filter(
-                    "xdg-dbus-proxy",
-                    &None,
-                    args.instance,
-                    &args.sys_dir,
-                    &mut args.profile.seccomp,
-                    &None,
-                    &proxy,
-                    &args.handle,
-                    false,
-                    network,
-                    &mut args.monitor,
-                )?;
-            }
+            seccomp::install_filter(
+                "xdg-dbus-proxy",
+                &args.name,
+                &None,
+                args.instance,
+                &args.sys_dir,
+                &mut args.profile.seccomp,
+                &None,
+                &proxy,
+                &args.handle,
+                false,
+                true,
+                network,
+                &mut args.monitor,
+            )?;
 
             // Watch for the proxy to expose its bus to give to the sandbox.
             args.watches.insert(

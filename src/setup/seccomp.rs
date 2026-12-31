@@ -24,6 +24,7 @@ use temp::Temp;
 #[allow(clippy::too_many_arguments, clippy::ref_option)]
 pub fn install_filter(
     name: &str,
+    profile: &str,
     config: &Option<String>,
     instance: &Temp,
     sys_dir: &Path,
@@ -32,6 +33,7 @@ pub fn install_filter(
     main: &Spawner,
     monitor_parent: &Spawner,
     lockdown: bool,
+    proxy: bool,
     network: (
         Option<Policy>,
         Option<SortVec<String>>,
@@ -47,14 +49,17 @@ pub fn install_filter(
     if let Some((filter, fd, audit)) = timer!(
         "::seccomp:new",
         seccomp::new(
-            name, config, main, instance, sys_dir, seccomp, binaries, lockdown, network.0,
+            name, config, main, instance, sys_dir, seccomp, binaries, lockdown, proxy, network.0,
         )
     )? {
-        // Attach it.
-        main.seccomp_i(filter);
+        // Attach it if not running lockdown. SECCOMP requires no_new_privs, but
+        // lockdown needs privs for setuid. Because lockdown also changes user,
+        // we must run under enforcing, so while we loose the bwrap+ filter,
+        // bwrap still applies a filter to the box (+reaper)
+        if !lockdown {
+            main.seccomp_i(filter);
+        }
 
-        // Bwrap is confined under a broad policy that includes both it and the sandbox, to
-        // which it then further confines the sandbox under a policy that only includes the sandbox.
         if let Some(fd) = fd {
             main.fd_arg_i("--seccomp", fd);
         }
@@ -78,7 +83,7 @@ pub fn install_filter(
                     "--instance",
                     &instance.full().to_string_lossy(),
                     "--profile",
-                    name,
+                    profile,
                 ])
                 .fd_arg("--fd", w)
                 .env_or("XDG_DATA_HOME", DATA_HOME.to_string_lossy())?
@@ -149,6 +154,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     if !args.run.dry {
         install_filter(
             &args.name,
+            &args.name,
             &args.config,
             args.instance,
             &args.sys_dir,
@@ -157,6 +163,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
             &args.handle,
             &args.handle,
             lockdown,
+            false,
             network,
             &mut args.monitor,
         )?;

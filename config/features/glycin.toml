@@ -10,3 +10,6 @@ directories = ["glycin-loaders"]
 
 [files.resources]
 ro = ["/usr/include/glycin-2/", "/usr/include/glycin-gtk4-2/", "/usr/share/glycin-loaders/"]
+
+[files.permissions]
+"/.flatpak-info" = "ro"

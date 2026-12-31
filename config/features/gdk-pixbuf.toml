@@ -1,6 +1,6 @@
 name = "gdk-pixbuf"
 description = "Gnome Image Loading"
-requires = ["gir"]
+requires = ["gir", "glycin"]
 
 [libraries]
 files = ["libgdk_pixbuf*"]
