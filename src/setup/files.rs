@@ -1,35 +1,32 @@
-use crate::{
-    fab::{localize_path, resolve},
-    shared::{
-        Set, create_parent, direct_path,
-        landlock::LandlockPolicy,
-        profile::{
-            files::{FILE_MODES, FileMode},
-            home::HomePolicy,
+use {
+    crate::{
+        fab::{localize_path, resolve},
+        shared::{
+            Set, create_parent, direct_path,
+            landlock::LandlockPolicy,
+            profile::{
+                files::{FILE_MODES, FileMode},
+                home::HomePolicy,
+            },
         },
     },
+    anyhow::Result,
+    landlock::ruleset::Filesystem,
+    log::warn,
+    spawn::Spawner,
+    std::{
+        borrow::Cow,
+        fs::File,
+        io::{ErrorKind, Write},
+        os::fd::{AsRawFd, OwnedFd},
+        path::Path,
+    },
+    user::{USER, as_effective},
 };
-use anyhow::Result;
-use landlock::ruleset::Filesystem;
-use log::warn;
-use spawn::Spawner;
-use std::{
-    borrow::Cow,
-    fs::File,
-    io::{ErrorKind, Write},
-    os::fd::{AsRawFd, OwnedFd},
-    path::Path,
-};
-use user::{USER, as_effective};
 
 /// Open a file and pass it as executable to the sandbox.
 #[inline]
-fn get_x(
-    src: Option<Cow<'_, str>>,
-    dst: &str,
-    handle: &Spawner,
-    policy: &mut Option<LandlockPolicy>,
-) -> Result<()> {
+fn get_x(src: Option<Cow<'_, str>>, dst: &str, handle: &Spawner, policy: &mut Option<LandlockPolicy>) -> Result<()> {
     let src = src.unwrap_or(Cow::Borrowed(dst));
     let fd = OwnedFd::from(File::open(src.as_ref())?);
     handle.args_i(["--file", &format!("{}", fd.as_raw_fd()), dst]);
@@ -38,10 +35,7 @@ fn get_x(
     if let Some(policy) = policy
         && let Some(parent) = Path::new(dst).parent()
     {
-        policy.update(
-            parent,
-            Filesystem::Execute | Filesystem::ReadFile | Filesystem::ReadDir,
-        );
+        policy.update(parent, Filesystem::Execute | Filesystem::ReadFile | Filesystem::ReadDir);
     }
     Ok(())
 }
@@ -144,7 +138,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         && let Some(policy) = home.policy
         && policy == HomePolicy::Enabled
     {
-        let suffix = format!("{}/{}", USER.real.as_raw(), args.name);
+        let suffix = format!("{}/{}", USER.real.as_raw(), args.profile.name);
         let path = format!("/usr/share/antimony/lockdown/{suffix}");
         args.handle.env_i("LOCKDOWN_HOME", suffix);
         args.handle.args_i(["--bind", &path, "/home/antimony"]);
@@ -186,14 +180,7 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
                 for mode in FILE_MODES {
                     if let Some(files) = direct.get(&mode) {
                         files.iter().try_for_each(|(file, contents)| {
-                            add_file(
-                                &args.handle,
-                                file,
-                                contents,
-                                mode,
-                                &mut args.policy,
-                                &args.sys_dir,
-                            )
+                            add_file(&args.handle, file, contents, mode, &mut args.policy, &args.sys_dir)
                         })?;
                     }
                 }

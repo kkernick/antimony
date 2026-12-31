@@ -1,9 +1,11 @@
-use crate::{
-    fab::{files::localize, localize_home},
-    shared::profile::files::FILE_MODES,
+use {
+    crate::{
+        fab::{files::localize, localize_home},
+        shared::profile::files::FILE_MODES,
+    },
+    anyhow::Result,
+    std::env,
 };
-use anyhow::Result;
-use std::env;
 
 #[inline]
 pub fn setup(args: &mut super::Args) -> Result<()> {

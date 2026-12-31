@@ -2,29 +2,25 @@
 //!
 //! We try and avoid asking the user to decide on raw IPs, since they're subject to change and aren't
 //! very informative.
-#![allow(
-    clippy::cast_possible_truncation,
-    reason = "We don't support 32 bit addresses"
-)]
+#![allow(clippy::cast_possible_truncation, reason = "We don't support 32 bit addresses")]
 
-use crate::shared::{Set, ThreadMap, ThreadSet, seccomp};
-use anyhow::{Result, anyhow, bail};
-use nix::{
-    libc::{
-        self, AF_INET, AF_INET6, NI_NAMEREQD, getnameinfo, in_addr, in6_addr, sockaddr_in,
-        sockaddr_in6,
+use {
+    crate::shared::{Set, ThreadMap, ThreadSet, seccomp},
+    anyhow::{Result, anyhow, bail},
+    nix::{
+        libc::{self, AF_INET, AF_INET6, NI_NAMEREQD, getnameinfo, in_addr, in6_addr, sockaddr_in, sockaddr_in6},
+        sys::socket::AddressFamily,
     },
-    sys::socket::AddressFamily,
-};
-use std::{
-    ffi::CStr,
-    fs::File,
-    io::{self, Read, Seek, SeekFrom},
-    mem,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket},
-    ptr,
-    sync::{Arc, LazyLock},
-    time::Duration,
+    std::{
+        ffi::CStr,
+        fs::File,
+        io::{self, Read, Seek, SeekFrom},
+        mem,
+        net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs, UdpSocket},
+        ptr,
+        sync::{Arc, LazyLock},
+        time::Duration,
+    },
 };
 
 /// Hostnames learned from intercepted DNS traffic.
@@ -68,8 +64,7 @@ impl MsgHdr {
             name_ptr: u64::from_ne_bytes(hdr[0..8].try_into()?),
             name_len: u64::from(u32::from_ne_bytes(hdr[8..12].try_into()?)),
             iov_ptr: u64::from_ne_bytes(hdr[16..24].try_into()?),
-            iov_count: (u64::from_ne_bytes(hdr[24..32].try_into()?).min(MAX_VECTOR as u64))
-                as usize,
+            iov_count: (u64::from_ne_bytes(hdr[24..32].try_into()?).min(MAX_VECTOR as u64)) as usize,
         }))
     }
 }
@@ -113,12 +108,7 @@ impl NetworkCall {
         }
     }
 
-    pub fn destinations(
-        &self,
-        pid: u32,
-        args: &[u64; 6],
-        i: usize,
-    ) -> Result<Vec<Option<SocketAddr>>> {
+    pub fn destinations(&self, pid: u32, args: &[u64; 6], i: usize) -> Result<Vec<Option<SocketAddr>>> {
         match self {
             Self::Connect | Self::SendTo => Ok(vec![read_destination(pid, args, i)?]),
             Self::SendMsg => {
@@ -382,11 +372,7 @@ fn read_dns_name(buf: &[u8], pos: &mut usize) -> Option<String> {
         } else {
             cur = cur.checked_add(1)?;
             let end = cur.checked_add(len)?;
-            labels.push(
-                str::from_utf8(buf.get(cur..end)?)
-                    .ok()?
-                    .to_ascii_lowercase(),
-            );
+            labels.push(str::from_utf8(buf.get(cur..end)?).ok()?.to_ascii_lowercase());
             cur = end;
         }
     }
@@ -464,20 +450,19 @@ fn parse_ptr_response(response: &[u8]) -> Option<String> {
 }
 
 /// Cached, connected resolver sockets, keyed by resolver address.
-static RESOLVER_SOCKETS: LazyLock<ThreadMap<IpAddr, Arc<UdpSocket>>> =
-    LazyLock::new(ThreadMap::default);
+static RESOLVER_SOCKETS: LazyLock<ThreadMap<IpAddr, Arc<UdpSocket>>> = LazyLock::new(ThreadMap::default);
 
 /// Send a DNS query to a resolver and return the response.
 fn query_resolver(addr: SocketAddr, query: &[u8]) -> Result<Vec<u8>> {
     let socket = {
-        let cached = RESOLVER_SOCKETS.entry(addr.ip()).or_try_insert_with(
-            || -> io::Result<Arc<UdpSocket>> {
+        let cached = RESOLVER_SOCKETS
+            .entry(addr.ip())
+            .or_try_insert_with(|| -> io::Result<Arc<UdpSocket>> {
                 let socket = UdpSocket::bind("0.0.0.0:0")?;
                 socket.set_read_timeout(Some(Duration::from_secs(1)))?;
                 socket.connect(addr)?;
                 Ok(Arc::new(socket))
-            },
-        )?;
+            })?;
         Arc::clone(cached.value())
     };
     socket.send(query)?;
@@ -552,12 +537,7 @@ fn parse_dns_response(response: &[u8]) -> Option<Set<IpAddr>> {
         if rtype == 1 && rdlen == 4 {
             // A record
             if pos + 4 <= response.len() {
-                let ip = Ipv4Addr::new(
-                    response[pos],
-                    response[pos + 1],
-                    response[pos + 2],
-                    response[pos + 3],
-                );
+                let ip = Ipv4Addr::new(response[pos], response[pos + 1], response[pos + 2], response[pos + 3]);
                 ips.insert(IpAddr::V4(ip));
             }
         }
@@ -702,16 +682,14 @@ pub fn split_rule(entry: &str) -> (&str, &str) {
         Some((addr, port))
             if addr.parse::<IpAddr>().is_ok()
                 || addr.contains('*')
-                || addr.split_once('/').is_some_and(|(n, p)| {
-                    n.parse::<IpAddr>().is_ok() && p.parse::<u8>().is_ok()
-                })
+                || addr
+                    .split_once('/')
+                    .is_some_and(|(n, p)| n.parse::<IpAddr>().is_ok() && p.parse::<u8>().is_ok())
                 || (entry.matches(':').count() == 1
                     && addr
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*'))) =>
-        {
-            (addr, port)
-        }
+            (addr, port),
         _ => (entry, ""),
     }
 }
@@ -771,20 +749,12 @@ pub fn cidr_contains(cidr: &str, ip: IpAddr) -> bool {
     {
         match (network, ip) {
             (IpAddr::V4(network), IpAddr::V4(ip)) if prefix <= 32 => {
-                let mask = if prefix == 0 {
-                    0
-                } else {
-                    u32::MAX << (32 - prefix)
-                };
+                let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
 
                 (u32::from(network) & mask) == (u32::from(ip) & mask)
             }
             (IpAddr::V6(network), IpAddr::V6(ip)) if prefix <= 128 => {
-                let mask = if prefix == 0 {
-                    0
-                } else {
-                    u128::MAX << (128 - prefix)
-                };
+                let mask = if prefix == 0 { 0 } else { u128::MAX << (128 - prefix) };
 
                 (u128::from(network) & mask) == (u128::from(ip) & mask)
             }
@@ -852,15 +822,9 @@ pub fn host_allowed(
         rules.contains(&ip_string) || rules.iter().any(|entry| addr_rule_matches(entry, addr))
     };
 
-    let ip_blocked = destinations
-        .iter()
-        .flatten()
-        .any(|addr| ip_matches(addr, blocked));
+    let ip_blocked = destinations.iter().flatten().any(|addr| ip_matches(addr, blocked));
 
-    let ip_allowed = destinations
-        .iter()
-        .flatten()
-        .any(|addr| ip_matches(addr, hosts));
+    let ip_allowed = destinations.iter().flatten().any(|addr| ip_matches(addr, hosts));
 
     if host_blocked || ip_blocked {
         Some(false)
@@ -983,10 +947,8 @@ pub fn strip_tcp_prefix(pkt: &[u8]) -> &[u8] {
 /// Read the first iovec from an iovec array in child memory and parse it.
 #[inline]
 pub fn iovec_qname(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<String>> {
-    read_iovec_packet(pid, iov_ptr, iov_count)?.map_or_else(
-        || Ok(None),
-        |packet| Ok(parse_qname(strip_tcp_prefix(&packet))),
-    )
+    read_iovec_packet(pid, iov_ptr, iov_count)?
+        .map_or_else(|| Ok(None), |packet| Ok(parse_qname(strip_tcp_prefix(&packet))))
 }
 
 /// Read multiple iovecs
@@ -1022,11 +984,7 @@ fn read_iovec_packet(pid: u32, iov_ptr: u64, iov_count: usize) -> Result<Option<
         }
     }
 
-    if packet.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(packet))
-    }
+    if packet.is_empty() { Ok(None) } else { Ok(Some(packet)) }
 }
 
 /// Read the destination address out of a connect or sendto syscall.
@@ -1150,10 +1108,7 @@ fn getnameinfo_rdns(addr: SocketAddr) -> Option<String> {
                     },
                     sin_zero: [0; 8],
                 };
-                (
-                    (&raw const sa).cast(),
-                    mem::size_of::<sockaddr_in>() as libc::socklen_t,
-                )
+                ((&raw const sa).cast(), mem::size_of::<sockaddr_in>() as libc::socklen_t)
             }
             SocketAddr::V6(v6) => {
                 let sa = sockaddr_in6 {
@@ -1172,15 +1127,7 @@ fn getnameinfo_rdns(addr: SocketAddr) -> Option<String> {
             }
         };
 
-        getnameinfo(
-            sa,
-            len,
-            host.as_mut_ptr(),
-            HOST_LEN,
-            ptr::null_mut(),
-            0,
-            NI_NAMEREQD,
-        )
+        getnameinfo(sa, len, host.as_mut_ptr(), HOST_LEN, ptr::null_mut(), 0, NI_NAMEREQD)
     };
 
     if ret != 0 {
@@ -1189,9 +1136,5 @@ fn getnameinfo_rdns(addr: SocketAddr) -> Option<String> {
 
     let hostname = unsafe { CStr::from_ptr(host.as_ptr()).to_string_lossy().into_owned() };
     let hostname = hostname.trim_end_matches('.').to_ascii_lowercase();
-    if hostname.is_empty() {
-        None
-    } else {
-        Some(hostname)
-    }
+    if hostname.is_empty() { None } else { Some(hostname) }
 }

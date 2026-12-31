@@ -1,8 +1,10 @@
-use crate::{cli, shared::env::DATA_HOME};
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use {
+    crate::{cli, shared::env::DATA_HOME},
+    bitcode::{Decode, Encode},
+    clap::ValueEnum,
+    serde::{Deserialize, Serialize},
+    std::path::PathBuf,
+};
 
 /// Sandboxes can define home folders in the user's home at ~/.local/share/antimony
 /// for persistent configurations and caches.
@@ -70,9 +72,7 @@ impl Home {
 }
 
 /// The Home Policy being set creates a persistent home folder for the profile.
-#[derive(
-    Deserialize, Serialize, PartialEq, Eq, Clone, Copy, ValueEnum, Default, Debug, Decode, Encode,
-)]
+#[derive(Deserialize, Serialize, PartialEq, Eq, Clone, Copy, ValueEnum, Default, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub enum HomePolicy {
     /// Do not use a home profile.
@@ -95,9 +95,7 @@ pub enum HomePolicy {
 }
 
 /// What to do when the profile is locked.
-#[derive(
-    Deserialize, Serialize, PartialEq, Eq, Clone, Copy, ValueEnum, Default, Debug, Decode, Encode,
-)]
+#[derive(Deserialize, Serialize, PartialEq, Eq, Clone, Copy, ValueEnum, Default, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub enum HomeLockPolicy {
     /// Ask the user while waiting for the home to be unlocked.

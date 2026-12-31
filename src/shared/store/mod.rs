@@ -10,22 +10,22 @@
 pub mod file;
 pub mod mem;
 
-use crate::shared::{
-    Map, Set,
-    env::{AT_CONFIG, CACHE_DIR, USER_NAME},
+use {
+    crate::shared::{
+        Map, Set,
+        env::{AT_CONFIG, CACHE_DIR, USER_NAME},
+    },
+    clap::ValueEnum,
+    parking_lot::Mutex,
+    serde::de::DeserializeOwned,
+    std::{fmt, fs, io, path::PathBuf, string, sync::LazyLock},
+    thiserror::Error,
 };
-use clap::ValueEnum;
-use parking_lot::Mutex;
-use serde::de::DeserializeOwned;
-use std::{fmt, fs, io, path::PathBuf, string, sync::LazyLock};
-use thiserror::Error;
 
 pub static CACHE: Mutex<Option<bool>> = Mutex::new(None);
 
 /// Whether the cache store should read through to disk.
-pub fn cache_read() -> bool {
-    CACHE.lock().unwrap_or(true)
-}
+pub fn cache_read() -> bool { CACHE.lock().unwrap_or(true) }
 
 pub struct Store {
     /// The underlying store we're pointing to.
@@ -58,9 +58,7 @@ impl Store {
 
     #[allow(clippy::should_implement_trait)]
     #[must_use]
-    pub fn borrow(&self) -> &dyn BackingStore {
-        self.backing.as_ref()
-    }
+    pub fn borrow(&self) -> &dyn BackingStore { self.backing.as_ref() }
 }
 
 pub static SYSTEM_STORE: LazyLock<Store> = LazyLock::new(|| Store::init(StoreType::System));
@@ -153,18 +151,14 @@ impl Object {
     }
 }
 impl fmt::Display for Object {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.name())
-    }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.name()) }
 }
 
 /// The abstraction layer that each backend must implement. This simply defines
 /// an interface that Antimony can use to read/write to a backend.
 pub trait BackingStore {
     /// Persist any buffered writes to the underlying backend.
-    fn flush(&self) -> Result<(), Error> {
-        Ok(())
-    }
+    fn flush(&self) -> Result<(), Error> { Ok(()) }
 
     /// Fetch an object as a string.
     fn fetch(&self, name: &str, object: Object) -> Result<String, Error>;
@@ -228,25 +222,16 @@ mod tests {
     fn backend_test(store: Box<dyn BackingStore>) {
         let object = Object::Profile;
         for profile in store.get(object).expect("Failed to get profiles") {
-            store
-                .fetch(&profile, object)
-                .expect("Failed to get profile");
+            store.fetch(&profile, object).expect("Failed to get profile");
         }
 
         let content = "This is a test!";
-        store
-            .store("test", object, content)
-            .expect("Failed to store profile");
+        store.store("test", object, content).expect("Failed to store profile");
 
         assert!(store.exists("test", object));
-        assert_eq!(
-            store.fetch("test", object).expect("Failed to get profile"),
-            content
-        );
+        assert_eq!(store.fetch("test", object).expect("Failed to get profile"), content);
 
-        store
-            .remove("test", object)
-            .expect("Failed to delete profile");
+        store.remove("test", object).expect("Failed to delete profile");
         assert!(!store.exists("test", object));
     }
 

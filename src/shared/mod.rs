@@ -14,37 +14,38 @@ pub mod sortvec;
 pub mod store;
 pub mod which;
 
-use crate::shared::{
-    config::CONFIG_FILE,
-    env::{AT_HOME, SESSION_BUS},
-    sortvec::SortVec,
+use {
+    crate::shared::{
+        config::CONFIG_FILE,
+        env::{AT_HOME, SESSION_BUS},
+        sortvec::SortVec,
+    },
+    anyhow::bail,
+    console::Term,
+    dashmap::{DashMap, DashSet},
+    foldhash::fast::{FixedState, FoldHasher},
+    log::{Level, Record},
+    nix::unistd::{Whence, lseek, read},
+    notify::{level_name, level_urgency},
+    spawn::Spawner,
+    std::{
+        collections::{HashMap, HashSet},
+        fs::{self, metadata},
+        hash::BuildHasher,
+        io::{self, ErrorKind},
+        os::unix::fs::MetadataExt,
+        path::{Path, PathBuf},
+        process,
+    },
+    user::USER,
 };
-use anyhow::bail;
-use console::Term;
-use dashmap::{DashMap, DashSet};
-use foldhash::fast::{FixedState, FoldHasher};
-use log::{Level, Record};
-use nix::unistd::{Whence, lseek, read};
-use notify::{level_name, level_urgency};
-use spawn::Spawner;
-use std::{
-    collections::{HashMap, HashSet},
-    fs::{self, metadata},
-    hash::BuildHasher,
-    io::{self, ErrorKind},
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-    process,
-};
-use user::USER;
 
 #[derive(Default, Copy, Clone)]
 pub struct StaticHash;
 impl BuildHasher for StaticHash {
     type Hasher = FoldHasher<'static>;
-    fn build_hasher(&self) -> Self::Hasher {
-        FixedState::with_seed(0).build_hasher()
-    }
+
+    fn build_hasher(&self) -> Self::Hasher { FixedState::with_seed(0).build_hasher() }
 }
 
 pub type Set<T> = HashSet<T, StaticHash>;
@@ -100,11 +101,7 @@ pub fn atomic_write(path: &Path, content: &[u8]) -> Result<(), io::Error> {
     let file_name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
-    let tmp = path.with_file_name(format!(
-        "{}.{}.tmp",
-        file_name.to_string_lossy(),
-        process::id()
-    ));
+    let tmp = path.with_file_name(format!("{}.{}.tmp", file_name.to_string_lossy(), process::id()));
     fs::write(&tmp, content)?;
     fs::rename(&tmp, path)?;
     Ok(())
@@ -138,16 +135,12 @@ macro_rules! confirm {
 }
 
 /// Extend an optional collection, merging the right-hand side into the left.
-pub fn extend_option<A, T: Extend<A> + IntoIterator<Item = A>>(
-    lhs: &mut Option<T>,
-    rhs: Option<T>,
-) {
+pub fn extend_option<A, T: Extend<A> + IntoIterator<Item = A>>(lhs: &mut Option<T>, rhs: Option<T>) {
     match lhs {
-        Some(env) => {
+        Some(env) =>
             if let Some(val) = rhs {
                 env.extend(val);
-            }
-        }
+            },
         None => *lhs = rhs,
     }
 }
@@ -155,11 +148,10 @@ pub fn extend_option<A, T: Extend<A> + IntoIterator<Item = A>>(
 /// Extend an optional collection, merging the right-hand side into the left.
 pub fn extend_sortvec<T: Ord>(lhs: &mut Option<SortVec<T>>, rhs: Option<SortVec<T>>) {
     match lhs {
-        Some(env) => {
+        Some(env) =>
             if let Some(val) = rhs {
                 env.merge(val);
-            }
-        }
+            },
         None => *lhs = rhs,
     }
 }
@@ -169,11 +161,10 @@ where
     X: Extend<A> + IntoIterator<Item = A> + FromIterator<A>,
 {
     match lhs {
-        Some(env) => {
+        Some(env) =>
             if let Some(val) = rhs {
                 env.extend(val);
-            }
-        }
+            },
         None if let Some(r) = rhs
             && !r.is_empty() =>
         {
@@ -185,11 +176,10 @@ where
 
 pub fn sortvec_cmdline<T: Ord>(lhs: &mut Option<SortVec<T>>, rhs: Option<Vec<T>>) {
     match lhs {
-        Some(env) => {
+        Some(env) =>
             if let Some(val) = rhs {
                 env.merge(val.into());
-            }
-        }
+            },
         None if let Some(r) = rhs
             && !r.is_empty() =>
         {
@@ -297,9 +287,7 @@ pub fn mounted(file: &fs::File, path: &str) -> anyhow::Result<bool> {
         buf.extend_from_slice(&chunk[..n]);
     }
     let mounts = String::from_utf8(buf)?;
-    Ok(mounts
-        .lines()
-        .any(|line| line.split_whitespace().nth(4) == Some(path)))
+    Ok(mounts.lines().any(|line| line.split_whitespace().nth(4) == Some(path)))
 }
 
 #[cfg(debug_assertions)]

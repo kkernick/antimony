@@ -1,22 +1,27 @@
 //! Edit profiles/features, Create New Ones, and Modify the Default.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::{
-    fab::bin::ParseReturn,
-    shared::{
-        Set,
-        find::DirMap,
-        landlock::{RO, RW, RX, WX},
-        seccomp::SeccompPolicy,
-        store::{CACHE_STORE, Object, SYSTEM_STORE, USER_STORE},
+use {
+    crate::{
+        fab::bin::ParseReturn,
+        shared::{
+            Set,
+            feature::Feature,
+            find::DirMap,
+            landlock::{RO, RW, RX, WX},
+            profile::Profile,
+            seccomp::SeccompPolicy,
+            store::{CACHE_STORE, Object, SYSTEM_STORE, StoreType, USER_STORE},
+        },
     },
+    anyhow::Result,
+    clap::ValueHint,
+    console::style,
+    landlock::ruleset::{Filesystem, Flag, NamespaceType, Network, Scope},
+    log::error,
+    seccomp::syscall::Syscall,
+    similar::{Algorithm, TextDiff},
 };
-use anyhow::Result;
-use clap::ValueHint;
-use console::style;
-use landlock::ruleset::{Filesystem, Flag, NamespaceType, Network, Scope};
-use seccomp::syscall::Syscall;
-use similar::{Algorithm, TextDiff};
 
 #[derive(clap::Args)]
 #[allow(clippy::struct_excessive_bools)]
@@ -29,13 +34,19 @@ pub struct Args {
     #[arg(short, long, default_value = "profile")]
     pub object: Object,
 
-    /// Display the difference between system and user profiles.
+    /// Display the difference between system and user profiles/features.
+    /// Does nothing for other object types
     #[arg(short, long)]
     pub diff: bool,
 
-    /// Target the system set rather than the user set.
+    /// Target a specific store. By default, the store is chosen based on the object type.
+    ///
+    /// Profile/Feature => User Store, Falling back to System Store
+    /// Else => Cache Store
+    ///
+    /// Note that not all objects are stored in each store.
     #[arg(short, long)]
-    pub system: bool,
+    pub store: Option<StoreType>,
 
     /// Display Landlock compatibility. Overrides all other options
     #[arg(long)]
@@ -66,9 +77,7 @@ impl Args {
                 );
             }
             msg(
-                [Filesystem::MakeSock, Filesystem::Unix]
-                    .iter()
-                    .all(|p| p.supported()),
+                [Filesystem::MakeSock, Filesystem::Unix].iter().all(|p| p.supported()),
                 "Sockets",
                 "Landlock can enforce which socket paths the sandbox can connect to.",
                 "Landlock may be only able to partially enforce socket connection/creation.",
@@ -82,25 +91,19 @@ impl Args {
 
             println!("{}", style("\n=== IPC Restrictions ===").bold());
             msg(
-                [Scope::NoSignals, Scope::NoSockets]
-                    .iter()
-                    .all(|p| p.supported()),
+                [Scope::NoSignals, Scope::NoSockets].iter().all(|p| p.supported()),
                 "Scopes",
                 "Landlock can prevent communication to non-confined processes.",
                 "Landlock may be only able to partially deny communication to non-confined processes.",
             );
             msg(
-                [Network::BindTCP, Network::BindUDP]
-                    .iter()
-                    .all(|p| p.supported()),
+                [Network::BindTCP, Network::BindUDP].iter().all(|p| p.supported()),
                 "Port Binding",
                 "Landlock can enforce local port bindings.",
                 "Landlock may be only able to partially deny local port binding, either not at all, or only TCP",
             );
             msg(
-                [Network::ConnectTCP, Network::SendUDP]
-                    .iter()
-                    .all(|p| p.supported()),
+                [Network::ConnectTCP, Network::SendUDP].iter().all(|p| p.supported()),
                 "Port Connection",
                 "Landlock can enforce remote port connections.",
                 "Landlock may only be able to partially deny remote port connections, either not at all, or only TCP",
@@ -140,10 +143,7 @@ impl Args {
                 }
 
                 println!("{}", style("\n=== Network ===").bold());
-                println!(
-                    "URLS: {}",
-                    policy.allow_urls.into_iter().collect::<Vec<_>>().join(" ")
-                );
+                println!("URLS: {}", policy.allow_urls.into_iter().collect::<Vec<_>>().join(" "));
             } else {
                 // Get information on everything in the store.
                 // Profile info.
@@ -168,10 +168,8 @@ impl Args {
                             println!("\t\t - {}", style(url).underlined().red());
                         }
                         for (path, calls) in policy.binaries {
-                            let mut syscalls: Vec<_> = calls
-                                .into_iter()
-                                .filter_map(|e| Syscall::get_name(e).ok())
-                                .collect();
+                            let mut syscalls: Vec<_> =
+                                calls.into_iter().filter_map(|e| Syscall::get_name(e).ok()).collect();
                             syscalls.sort();
                             binaries.push((path, syscalls));
                         }
@@ -190,68 +188,99 @@ impl Args {
                 }
             }
         } else {
+            // Decode an object into a string
+            let decode_object = |bytes: Vec<u8>, store: StoreType| -> Result<String> {
+                Ok(match self.object {
+                    // Profiles and feature are TOML in the User/System, but Bitcode in the Cache
+                    Object::Profile => match store {
+                        StoreType::User | StoreType::System => String::from_utf8(bytes)?,
+                        StoreType::Cache => {
+                            format!("{:?}", bitcode::decode::<Profile>(&bytes)?)
+                        }
+                    },
+                    Object::Feature => match store {
+                        StoreType::User | StoreType::System => String::from_utf8(bytes)?,
+                        StoreType::Cache => {
+                            format!("{:?}", bitcode::decode::<Feature>(&bytes)?)
+                        }
+                    },
+
+                    // Everything else is bitcode based on its struct
+                    Object::Directory | Object::Library => {
+                        format!("{:?}", bitcode::decode::<Set<String>>(&bytes)?)
+                    }
+                    Object::Binary => {
+                        format!("{:?}", bitcode::decode::<ParseReturn>(&bytes)?)
+                    }
+                    Object::Search => format!("{:?}", bitcode::decode::<DirMap>(&bytes)?),
+                    Object::Seccomp => {
+                        format!("{:?}", bitcode::decode::<SeccompPolicy>(&bytes)?)
+                    }
+                })
+            };
+
             let info_dump = |name: &str| -> Option<String> {
                 let user = USER_STORE.borrow().bytes(name, object);
                 let system = SYSTEM_STORE.borrow().bytes(name, object);
                 let cache = CACHE_STORE.borrow().bytes(name, object);
 
-                if let Ok(user) = user
-                    && !self.system
-                {
-                    if self.diff {
-                        if name != "default"
-                            && let Ok(system) = system
-                            && user != system
-                        {
-                            Some(
-                                TextDiff::configure()
-                                    .algorithm(Algorithm::Patience)
-                                    .diff_lines(
-                                        String::from_utf8_lossy(&system),
-                                        String::from_utf8_lossy(&user),
-                                    )
-                                    .unified_diff()
-                                    .to_string(),
-                            )
-                        } else {
-                            None
-                        }
-                    } else if system.is_err() {
-                        Some(format!("USER\n{}", String::from_utf8_lossy(&user)))
-                    } else {
-                        Some(String::from_utf8_lossy_owned(user))
-                    }
-                } else if let Ok(system) = system {
-                    if self.diff {
+                if self.diff {
+                    if !matches!(self.object, Object::Profile | Object::Feature) {
+                        error!("Can only diff Profiles and Features!");
                         None
-                    } else {
-                        Some(String::from_utf8_lossy_owned(system))
-                    }
-                } else if let Ok(cache) = cache
-                    && matches!(
-                        object,
-                        Object::Binary | Object::Directory | Object::Search | Object::Library
-                    )
-                {
-                    match object {
-                        Object::Directory | Object::Library
-                            if let Ok(d) = bitcode::decode::<Set<String>>(cache.as_slice()) =>
+                    } else if let Ok(user) = user
+                        && let Ok(user) = decode_object(user, StoreType::User)
+                    {
+                        if let Ok(system) = system
+                            && let Ok(system) = decode_object(system, StoreType::System)
                         {
-                            Some(format!("{d:?}"))
-                        }
-                        Object::Binary
-                            if let Ok(d) = bitcode::decode::<ParseReturn>(cache.as_slice()) =>
-                        {
-                            Some(format!("{d:?}"))
+                            if user == system {
+                                Some(format!("REDUNDANT USER\n{user}"))
+
+                            // If we have a valid user and system profile, diff them.
+                            } else {
+                                Some(
+                                    TextDiff::configure()
+                                        .algorithm(Algorithm::Patience)
+                                        .diff_lines(&system, &user)
+                                        .unified_diff()
+                                        .to_string(),
+                                )
+                            }
+
+                        // If the system profile errors, there is none and this is a user-only profile
+                        } else {
+                            Some(format!("USER\n{user}"))
                         }
 
-                        Object::Search
-                            if let Ok(d) = bitcode::decode::<DirMap>(cache.as_slice()) =>
-                        {
-                            Some(format!("{d:?}"))
-                        }
-                        _ => Some(format!("Invalid object: {name}")),
+                    // If we have a user profile error, then the diff makes no sense, error
+                    } else {
+                        None
                     }
+
+                // Otherwise, with an explicit store, use that and return the result unconditionally.
+                } else if let Some(store) = self.store {
+                    match store {
+                        StoreType::System if let Ok(system) = system => decode_object(system, store).ok(),
+                        StoreType::User if let Ok(user) = user => decode_object(user, store).ok(),
+                        StoreType::Cache if let Ok(cache) = cache => decode_object(cache, store).ok(),
+                        _ => None,
+                    }
+
+                // Otherwise, try from user, to system, to cache for a valid profile.
+                // This catches most usages.
+                } else if let Ok(user) = user
+                    && let Ok(user) = decode_object(user, StoreType::User)
+                {
+                    Some(user)
+                } else if let Ok(system) = system
+                    && let Ok(system) = decode_object(system, StoreType::System)
+                {
+                    Some(system)
+                } else if let Ok(cache) = cache
+                    && let Ok(cache) = decode_object(cache, StoreType::Cache)
+                {
+                    Some(cache)
                 } else {
                     Some(format!("No such {}: {name}", object.name()))
                 }
@@ -259,10 +288,7 @@ impl Args {
 
             let print = |name: &str, out: String| {
                 if out.starts_with("USER") {
-                    println!(
-                        "\n{}",
-                        style(format!("=== {name} (User) ===")).bold().italic()
-                    );
+                    println!("\n{}", style(format!("=== {name} (User) ===")).bold().italic());
                 } else {
                     println!("\n{}", style(format!("=== {name} ===")).bold());
                 }
@@ -282,16 +308,32 @@ impl Args {
                 if let Some(info) = info_dump(&name) {
                     print(&name, info);
                 }
-            } else if let Ok(user) = USER_STORE.borrow().get(object) {
-                SYSTEM_STORE
-                    .borrow()
-                    .get(object)?
-                    .union(&user)
-                    .for_each(|name| {
+            } else if let Some(store) = self.store {
+                match store {
+                    StoreType::User => USER_STORE.borrow().get(object)?.iter().for_each(|name| {
                         if let Some(info) = info_dump(name) {
                             print(name, info);
                         }
-                    });
+                    }),
+                    StoreType::System => {
+                        SYSTEM_STORE.borrow().get(object)?.iter().for_each(|name| {
+                            if let Some(info) = info_dump(name) {
+                                print(name, info);
+                            }
+                        });
+                    }
+                    StoreType::Cache => CACHE_STORE.borrow().get(object)?.iter().for_each(|name| {
+                        if let Some(info) = info_dump(name) {
+                            print(name, info);
+                        }
+                    }),
+                }
+            } else if let Ok(user) = USER_STORE.borrow().get(object) {
+                SYSTEM_STORE.borrow().get(object)?.union(&user).for_each(|name| {
+                    if let Some(info) = info_dump(name) {
+                        print(name, info);
+                    }
+                });
             } else if let Ok(system) = SYSTEM_STORE.borrow().get(object) {
                 for name in &system {
                     if let Some(info) = info_dump(name) {

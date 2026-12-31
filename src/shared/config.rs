@@ -1,13 +1,15 @@
 #![allow(clippy::missing_docs_in_private_items)]
 //! The configuration file is a global configuration for Antimony.
 
-use crate::shared::{edit, env::USER_NAME, extend_sortvec, sortvec::SortVec};
-use serde::{Deserialize, Serialize};
-use std::{
-    env,
-    fs::{self, read_to_string},
-    path::Path,
-    sync::LazyLock,
+use {
+    crate::shared::{edit, env::USER_NAME, extend_sortvec, sortvec::SortVec},
+    serde::{Deserialize, Serialize},
+    std::{
+        env,
+        fs::{self, read_to_string},
+        path::Path,
+        sync::LazyLock,
+    },
 };
 
 pub static CONFIG_FILE: LazyLock<ConfigFile> = LazyLock::new(digest_config);
@@ -41,9 +43,7 @@ impl ConfigFile {
     }
 
     #[allow(clippy::missing_errors_doc)]
-    pub fn edit(config: &str) -> Result<Option<String>, edit::Error> {
-        edit::edit::<Self>(config)
-    }
+    pub fn edit(config: &str) -> Result<Option<String>, edit::Error> { edit::edit::<Self>(config) }
 
     pub fn merge(&mut self, config: Self) {
         extend_sortvec(&mut self.library_roots, config.library_roots);

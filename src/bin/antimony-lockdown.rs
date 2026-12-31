@@ -4,20 +4,22 @@
 //! This is achieved by having a setuid owned by the lockdown that does nothing
 //! but ingest a bubblewrap command and execute.
 
-use antimony::shared::{Set, confined_join, create_path, utility, which::AntimonyWhich};
-use anyhow::{Result, bail};
-use nix::sys::prctl::set_dumpable;
-use spawn::Spawner;
-use std::{
-    env,
-    fs::{self, metadata},
-    os::{
-        fd::{FromRawFd, OwnedFd},
-        unix::fs::MetadataExt,
+use {
+    antimony::shared::{Set, confined_join, create_path, utility},
+    anyhow::{Result, bail},
+    nix::sys::prctl::set_dumpable,
+    spawn::Spawner,
+    std::{
+        env,
+        fs::{self, metadata},
+        os::{
+            fd::{FromRawFd, OwnedFd},
+            unix::fs::MetadataExt,
+        },
+        path::{Path, PathBuf},
     },
-    path::{Path, PathBuf},
+    user::{USER, as_effective},
 };
-use user::{USER, as_effective};
 
 fn main() -> Result<()> {
     set_dumpable(false)?;
@@ -54,9 +56,7 @@ fn main() -> Result<()> {
 
     // Digest the arguments and pass them to bubblewrap.
     let arguments: Vec<_> = env::args().collect();
-    let handle = Spawner::which::<AntimonyWhich>("bwrap")?
-        .mode(user::Mode::Effective)
-        .args(&arguments[1..]);
+    let handle = Spawner::new("bwrap")?.mode(user::Mode::Effective).args(&arguments[1..]);
 
     // Pass all FDs Antimony tells us to. Invalid or duplicate descriptors are
     // skipped

@@ -4,30 +4,32 @@
 //! You can also use it standalone (Quite useful if you're running into issues with
 //! antimony itself) via `strace -ffYy program | antimony-tracer`
 
-use antimony::{
-    fab::resolve,
-    shared::{
-        Set, ThreadMap,
-        feature::Feature,
-        find::{self, WildcardFilter},
-        profile::{Profile, files::FileMode},
-        sortvec::SortVec,
-        store::{Object, SYSTEM_STORE, USER_STORE},
+use {
+    antimony::{
+        fab::resolve,
+        shared::{
+            Set, ThreadMap,
+            feature::Feature,
+            find::{self, WildcardFilter},
+            profile::{Profile, files::FileMode},
+            sortvec::SortVec,
+            store::{Object, SYSTEM_STORE, USER_STORE},
+        },
     },
-};
-use anyhow::Result;
-use console::style;
-use log::error;
-use rayon::prelude::*;
-use signal_hook::{consts, flag};
-use std::{
-    borrow::Cow,
-    env, fs,
-    io::{self, Write, stdin},
-    path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
+    anyhow::Result,
+    console::style,
+    log::error,
+    rayon::prelude::*,
+    signal_hook::{consts, flag},
+    std::{
+        borrow::Cow,
+        env, fs,
+        io::{self, Write, stdin},
+        path::Path,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
     },
 };
 
@@ -65,10 +67,7 @@ fn main() -> Result<()> {
         };
         if let Some((_, hash)) = name.split_once('-') {
             let cache_dir = cache.trim_suffix(&format!("run/{name}"));
-            let profile = Path::new(cache_dir)
-                .join("profiles")
-                .join(hash)
-                .with_extension("cache");
+            let profile = Path::new(cache_dir).join("profiles").join(hash).with_extension("cache");
             if profile.exists() {
                 let mut profile: Profile = toml::from_str(&fs::read_to_string(profile)?)?;
                 if let Some(features) = profile.features.take() {
@@ -208,14 +207,9 @@ fn main() -> Result<()> {
                     }
 
                     if let Some(files) = &feature.files {
-                        for map in [
-                            &files.user,
-                            &files.platform,
-                            &files.resources,
-                            &files.runtime,
-                        ]
-                        .into_iter()
-                        .flatten()
+                        for map in [&files.user, &files.platform, &files.resources, &files.runtime]
+                            .into_iter()
+                            .flatten()
                         {
                             for (mode, entry) in map {
                                 for d_name in entry {

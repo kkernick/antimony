@@ -21,12 +21,14 @@
 //!
 //! Then, you can use the Cache to retrieve static values, and insert them.
 
-use dashmap::{DashMap, mapref::one::Ref};
-use foldhash::fast::RandomState;
-use std::{
-    borrow::Borrow,
-    hash::Hash,
-    sync::{Arc, LazyLock},
+use {
+    dashmap::{DashMap, mapref::one::Ref},
+    foldhash::fast::RandomState,
+    std::{
+        borrow::Borrow,
+        hash::Hash,
+        sync::{Arc, LazyLock},
+    },
 };
 
 /// The underlying data store. You should not use this besides passing it to the Cache instance.
@@ -72,9 +74,7 @@ impl<K: Eq + Hash + Clone + 'static, V: 'static> Cache<K, V> {
     /// static CACHE: CacheStatic<String, Cow<'static, str>> = LazyLock::new(DashMap::default);
     /// pub static MY_CACHE: LazyLock<Cache<String, Cow<'static, str>>> = LazyLock::new(|| Cache::new(&CACHE));
     /// ```
-    pub fn new(container: &'static CacheStatic<K, V>) -> Self {
-        Self { container }
-    }
+    pub fn new(container: &'static CacheStatic<K, V>) -> Self { Self { container } }
 
     /// Get a value from within the Cache, if it exists.
     ///
@@ -132,8 +132,7 @@ impl<K: Eq + Hash + Clone + 'static, V: 'static> Cache<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::borrow::Cow;
+    use {super::*, std::borrow::Cow};
 
     static BACK: CacheStatic<String, Cow<'static, str>> = LazyLock::new(DashMap::default);
     static CACHE: LazyLock<Cache<String, Cow<'static, str>>> = LazyLock::new(|| Cache::new(&BACK));

@@ -1,11 +1,13 @@
-use crate::{
-    cli,
-    shared::{SortVec, extend_sortvec, profile::seccomp::Policy},
+use {
+    crate::{
+        cli,
+        shared::{SortVec, extend_sortvec, profile::seccomp::Policy},
+    },
+    bitcode::{Decode, Encode},
+    clap::ValueEnum,
+    serde::{Deserialize, Serialize},
+    std::fmt,
 };
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
-use std::fmt;
 
 /// Networking IPC
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
@@ -135,65 +137,35 @@ impl Ipc {
         let mut ipc: Option<Self> = None;
 
         if let Some(portals) = args.portals.take() {
-            ipc.get_or_insert_default()
-                .dbus
-                .get_or_insert_default()
-                .portals = Some(portals.into_iter().collect());
+            ipc.get_or_insert_default().dbus.get_or_insert_default().portals = Some(portals.into_iter().collect());
         }
         if let Some(see) = args.sees.take() {
-            ipc.get_or_insert_default()
-                .dbus
-                .get_or_insert_default()
-                .sees = Some(see.into_iter().collect());
+            ipc.get_or_insert_default().dbus.get_or_insert_default().sees = Some(see.into_iter().collect());
         }
         if let Some(talk) = args.talks.take() {
-            ipc.get_or_insert_default()
-                .dbus
-                .get_or_insert_default()
-                .talks = Some(talk.into_iter().collect());
+            ipc.get_or_insert_default().dbus.get_or_insert_default().talks = Some(talk.into_iter().collect());
         }
         if let Some(own) = args.owns.take() {
-            ipc.get_or_insert_default()
-                .dbus
-                .get_or_insert_default()
-                .owns = Some(own.into_iter().collect());
+            ipc.get_or_insert_default().dbus.get_or_insert_default().owns = Some(own.into_iter().collect());
         }
         if let Some(call) = args.calls.take() {
-            ipc.get_or_insert_default()
-                .dbus
-                .get_or_insert_default()
-                .calls = Some(call.into_iter().collect());
+            ipc.get_or_insert_default().dbus.get_or_insert_default().calls = Some(call.into_iter().collect());
         }
 
         if let Some(network) = args.network {
-            ipc.get_or_insert_default()
-                .network
-                .get_or_insert_default()
-                .monitor = Some(network);
+            ipc.get_or_insert_default().network.get_or_insert_default().monitor = Some(network);
         }
         if let Some(bind) = args.binds.take() {
-            ipc.get_or_insert_default()
-                .network
-                .get_or_insert_default()
-                .bind = Some(bind.into_iter().collect());
+            ipc.get_or_insert_default().network.get_or_insert_default().bind = Some(bind.into_iter().collect());
         }
         if let Some(connect) = args.connects.take() {
-            ipc.get_or_insert_default()
-                .network
-                .get_or_insert_default()
-                .connect = Some(connect.into_iter().collect());
+            ipc.get_or_insert_default().network.get_or_insert_default().connect = Some(connect.into_iter().collect());
         }
         if let Some(allowed) = args.allowed_domains.take() {
-            ipc.get_or_insert_default()
-                .network
-                .get_or_insert_default()
-                .allowed = Some(allowed.into_iter().collect());
+            ipc.get_or_insert_default().network.get_or_insert_default().allowed = Some(allowed.into_iter().collect());
         }
         if let Some(denied) = args.denied_domains.take() {
-            ipc.get_or_insert_default()
-                .network
-                .get_or_insert_default()
-                .denied = Some(denied.into_iter().collect());
+            ipc.get_or_insert_default().network.get_or_insert_default().denied = Some(denied.into_iter().collect());
         }
 
         if let Some(v) = args.disable_ipc {
@@ -224,20 +196,7 @@ impl Ipc {
 /// implemented for certain Desktop Environments.
 /// Not all applications use portals, even if they
 /// are provided to the sandbox.
-#[derive(
-    Eq,
-    Hash,
-    PartialEq,
-    PartialOrd,
-    Ord,
-    Deserialize,
-    Serialize,
-    ValueEnum,
-    Clone,
-    Debug,
-    Decode,
-    Encode,
-)]
+#[derive(Eq, Hash, PartialEq, PartialOrd, Ord, Deserialize, Serialize, ValueEnum, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub enum Portal {
     Background = 0,

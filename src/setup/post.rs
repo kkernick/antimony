@@ -1,9 +1,11 @@
-use crate::shared::{
-    env::{HOME, PWD},
-    profile::files::FileMode,
+use {
+    crate::shared::{
+        env::{HOME, PWD},
+        profile::files::FileMode,
+    },
+    anyhow::Result,
+    std::{fs, path::Path},
 };
-use anyhow::Result;
-use std::{fs, path::Path};
 
 pub fn setup(args: &mut super::Args) -> Result<Vec<String>> {
     let mut post_args: Vec<_> = args.profile.arguments.take().unwrap_or_default();

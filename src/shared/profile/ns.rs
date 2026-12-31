@@ -1,11 +1,13 @@
-use crate::{
-    cli,
-    shared::{SortVec, extend_sortvec},
+use {
+    crate::{
+        cli,
+        shared::{SortVec, extend_sortvec},
+    },
+    bitcode::{Decode, Encode},
+    clap::ValueEnum,
+    landlock::ruleset::NamespaceType,
+    serde::{Deserialize, Serialize},
 };
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use landlock::ruleset::NamespaceType;
-use serde::{Deserialize, Serialize};
 
 /// All namespaces besides ALL
 pub static NAMESPACES: [Namespace; 6] = [
@@ -52,19 +54,7 @@ impl Namespaces {
 /// Namespaces. By default, none are shared. You will likely not need to use these
 /// directly, as they are included in relevant features.
 #[derive(
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    PartialEq,
-    Deserialize,
-    Serialize,
-    ValueEnum,
-    Clone,
-    Copy,
-    Debug,
-    Decode,
-    Encode,
+    Eq, Hash, PartialOrd, Ord, PartialEq, Deserialize, Serialize, ValueEnum, Clone, Copy, Debug, Decode, Encode,
 )]
 #[serde(deny_unknown_fields)]
 pub enum Namespace {

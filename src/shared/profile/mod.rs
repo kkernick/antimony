@@ -16,25 +16,27 @@ pub mod lib;
 pub mod ns;
 pub mod seccomp;
 
-use crate::{
-    cli,
-    shared::{
-        Map, Set, SortVec, edit,
-        env::HOME,
-        extend_option, extend_sortvec, feature,
-        find::basename,
-        profile::{configuration::Configuration, lib::Libraries, ns::Namespaces},
-        sortvec_cmdline,
-        store::{self, CACHE_STORE, Object},
-        which::which,
+use {
+    crate::{
+        cli,
+        shared::{
+            Map, Set, SortVec, edit,
+            env::HOME,
+            extend_option, extend_sortvec, feature,
+            find::basename,
+            profile::{configuration::Configuration, lib::Libraries, ns::Namespaces},
+            sortvec_cmdline,
+            store::{self, CACHE_STORE, Object},
+            which::which,
+        },
     },
+    bitcode::{Decode, Encode},
+    foldhash::fast::FixedState,
+    log::{error, info, warn},
+    serde::{Deserialize, Serialize},
+    std::{borrow::Cow, cell::RefCell, env, hash::BuildHasher, io, path::Path},
+    thiserror::Error,
 };
-use bitcode::{Decode, Encode};
-use foldhash::fast::FixedState;
-use log::{error, info, warn};
-use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, cell::RefCell, env, hash::BuildHasher, io, path::Path};
-use thiserror::Error;
 
 thread_local! {
     /// The chain of profile names currently being resolved via `inherits`.
@@ -103,6 +105,11 @@ pub enum Error {
 #[derive(Deserialize, Serialize, Default, PartialEq, Eq, Clone, Debug, Encode, Decode)]
 #[serde(deny_unknown_fields, default)]
 pub struct Profile {
+    /// The name of the profile. If not present, the argument passed
+    /// to run/refresh is used (i.e chromium in antimony run chromium)
+    #[serde(default)]
+    pub name: String,
+
     /// The path to the application
     pub path: Option<String>,
 
@@ -237,6 +244,7 @@ impl Profile {
     /// however.
     pub fn from_args(args: &mut cli::run::Args) -> Result<Self, Error> {
         let mut profile = Self {
+            name: args.name.clone(),
             path: args.path.take(),
             dir: args.dir.take(),
             lockdown: args.lockdown.take(),
@@ -253,10 +261,7 @@ impl Profile {
         sortvec_cmdline(&mut profile.binaries, args.binaries.take());
         sortvec_cmdline(&mut profile.devices, args.devices.take());
         sortvec_cmdline(&mut profile.aliases, args.aliases.take());
-        sortvec_cmdline(
-            &mut profile.ignored_exit_codes,
-            args.ignored_exit_codes.take(),
-        );
+        sortvec_cmdline(&mut profile.ignored_exit_codes, args.ignored_exit_codes.take());
 
         profile.libraries = lib::Libraries::from_args(args);
         profile.files = files::Files::from_args(args);
@@ -292,9 +297,7 @@ impl Profile {
         args: Option<&mut cli::run::Args>,
         foreign: bool,
     ) -> Result<(Self, String), Error> {
-        let name = profile
-            .as_ref()
-            .map_or(profile_name, |profile| profile.as_str());
+        let name = profile.as_ref().map_or(profile_name, |profile| profile.as_str());
         let mut p = match store::load::<Self>(name, Object::Profile) {
             Ok(p) => p,
             Err(store::Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
@@ -317,6 +320,7 @@ impl Profile {
             }
             Err(e) => return Err(e.into()),
         };
+        p.name = profile_name.into();
 
         if name == "default" {
             return Ok((p, "default".to_owned()));
@@ -326,18 +330,14 @@ impl Profile {
             let cmd_profile = Self::from_args(args)?;
             p = p.base(cmd_profile)?;
 
-            let path = if profile.is_some() {
-                profile_name
-            } else {
-                name
-            };
+            let path = if profile.is_some() { profile_name } else { name };
 
             if !std::path::Path::new(path)
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
                 && p.path.is_none()
             {
-                p.path = Some(which(&p.app_path(path))?.to_owned());
+                p.path = Some(which(&p.app_path())?.to_owned());
             }
         }
 
@@ -356,16 +356,15 @@ impl Profile {
             }
         }
 
-        let app_path = p.app_path(name);
+        let app_path = p.app_path();
         let path = Path::new(app_path.as_ref());
         if !path.exists() {
             match which(app_path.as_ref()) {
                 Ok(path) => p.path = Some(path.to_owned()),
-                Err(_) => {
+                Err(_) =>
                     if !foreign {
                         return Err(Error::NotFound("Profile binary does not exist on system"));
-                    }
-                }
+                    },
             }
         }
 
@@ -406,7 +405,7 @@ impl Profile {
             }
         }
 
-        feature::fabricate(&mut p, name)?;
+        feature::fabricate(&mut p)?;
         CACHE_STORE
             .borrow()
             .dump(&hash, Object::Profile, bitcode::encode(&p).as_slice())?;
@@ -432,6 +431,9 @@ impl Profile {
     ///         the caller's list is appended with the contents
     ///         of the argument.
     pub fn merge(&mut self, profile: Self) -> Result<(), Error> {
+        if self.name.is_empty() {
+            self.name = profile.name;
+        }
         if self.path.is_none() {
             self.path = profile.path;
         }
@@ -522,9 +524,9 @@ impl Profile {
 
     /// Get the path of the profile binary.
     #[must_use]
-    pub fn app_path<'a>(&'a self, name: &'a str) -> Cow<'a, str> {
+    pub fn app_path(&self) -> Cow<'_, str> {
         self.path.as_ref().map_or_else(
-            || which(name).map_or(Cow::Borrowed(name), Cow::Borrowed),
+            || which(&self.name).map_or(Cow::Borrowed(self.name.as_str()), Cow::Borrowed),
             |path| Cow::Borrowed(path),
         )
     }
@@ -532,13 +534,13 @@ impl Profile {
     /// Get the id name, using as the Flatpak ID.
     /// It's either the id name, or from `name()`
     #[must_use]
-    pub fn desktop<'a, 'b>(&'b self, name: &'a str) -> Cow<'a, str>
+    pub fn desktop<'a, 'b>(&'b self) -> Cow<'a, str>
     where
         'b: 'a,
     {
         self.id.as_ref().map_or_else(
             || {
-                let path = self.app_path(name);
+                let path = self.app_path();
                 let bin_name = if path.contains('/') {
                     Cow::Owned(basename(path.as_ref()).to_owned())
                 } else {
@@ -548,7 +550,7 @@ impl Profile {
                 if bin_name.contains('.') {
                     bin_name
                 } else {
-                    Cow::Borrowed(name)
+                    Cow::Borrowed(self.name.as_str())
                 }
             },
             |id| Cow::Borrowed(id),
@@ -557,8 +559,8 @@ impl Profile {
 
     /// Format the id as the Flatpak ID.
     #[must_use]
-    pub fn id(&self, name: &str) -> String {
-        let id = self.desktop(name);
+    pub fn id(&self) -> String {
+        let id = self.desktop();
         if id.contains('.') {
             id.to_string()
         } else {
@@ -577,7 +579,5 @@ impl Profile {
     }
 
     /// Edit a profile.
-    pub fn edit(profile: &str) -> Result<Option<String>, edit::Error> {
-        edit::edit::<Self>(profile)
-    }
+    pub fn edit(profile: &str) -> Result<Option<String>, edit::Error> { edit::edit::<Self>(profile) }
 }

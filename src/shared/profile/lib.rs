@@ -1,9 +1,11 @@
-use crate::{
-    cli,
-    shared::{SortVec, extend_sortvec},
+use {
+    crate::{
+        cli,
+        shared::{SortVec, extend_sortvec},
+    },
+    bitcode::{Decode, Encode},
+    serde::{Deserialize, Serialize},
 };
-use bitcode::{Decode, Encode};
-use serde::{Deserialize, Serialize};
 
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq, Clone, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields, default)]

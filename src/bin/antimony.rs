@@ -1,12 +1,14 @@
 //! The main Antimony executable.
 
-use antimony::{
-    cli::{self, Command, run::as_symlink},
-    shared, timer,
+use {
+    antimony::{
+        cli::{self, Command, run::as_symlink},
+        shared, timer,
+    },
+    anyhow::Result,
+    clap::Parser,
+    nix::sys::prctl::set_dumpable,
 };
-use anyhow::Result;
-use clap::Parser;
-use nix::sys::prctl::set_dumpable;
 
 fn main() -> Result<()> {
     set_dumpable(false)?;

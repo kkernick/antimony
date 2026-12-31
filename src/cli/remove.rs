@@ -1,18 +1,20 @@
 //! Reset a user profile back to the system default.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::{
-    confirm,
-    shared::{
-        Set,
-        feature::Feature,
-        privileged,
-        profile::Profile,
-        store::{Object, SYSTEM_STORE, USER_STORE},
+use {
+    crate::{
+        confirm,
+        shared::{
+            Set,
+            feature::Feature,
+            privileged,
+            profile::Profile,
+            store::{Object, SYSTEM_STORE, USER_STORE},
+        },
     },
+    anyhow::Result,
+    clap::ValueHint,
 };
-use anyhow::Result;
-use clap::ValueHint;
 
 #[derive(clap::Args)]
 pub struct Args {

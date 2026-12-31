@@ -11,41 +11,46 @@
 //! hyperfine will use `--ignore-failure`. This failure, however, occurs right on
 //! sandbox init--so it isn't a premature exit per-say)
 
-use antimony::{
-    fab::lib::mount_roots,
-    shared::{
-        self, create_parent,
-        env::HOME_PATH,
-        seccomp::{get_num, receive_fd},
-    },
-};
-use anyhow::{Result, anyhow, bail};
-use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
-use nix::{
-    errno::Errno,
-    poll::{PollFd, PollFlags, PollTimeout, poll},
-    sys::socket::{self, ControlMessage, MsgFlags},
-    unistd::chdir,
-};
-use seccomp::{action::Action, filter::Filter, notify::Pair, syscall::Syscall};
-use signal_hook::{consts, flag};
-use spawn::Spawner;
-use std::{
-    borrow::Cow,
-    env::{self, current_exe},
-    fs,
-    io::{ErrorKind, IoSlice},
-    os::{
-        fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
-        unix::{
-            fs::symlink,
-            net::{UnixListener, UnixStream},
+use {
+    antimony::{
+        fab::lib::mount_roots,
+        shared::{
+            self, create_parent,
+            env::HOME_PATH,
+            seccomp::{get_num, receive_fd},
         },
     },
-    path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
-    thread::{self, sleep},
-    time::Duration,
+    anyhow::{Result, anyhow, bail},
+    clap::{Args, Parser, Subcommand, ValueEnum, ValueHint},
+    nix::{
+        errno::Errno,
+        poll::{PollFd, PollFlags, PollTimeout, poll},
+        sys::socket::{self, ControlMessage, MsgFlags},
+        unistd::chdir,
+    },
+    seccomp::{action::Action, filter::Filter, notify::Pair, syscall::Syscall},
+    signal_hook::{consts, flag},
+    spawn::{
+        S, Spawner,
+        StreamMode::{Log, Pipe},
+    },
+    std::{
+        borrow::Cow,
+        env::{self, current_exe},
+        fs,
+        io::{ErrorKind, IoSlice},
+        os::{
+            fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
+            unix::{
+                fs::symlink,
+                net::{UnixListener, UnixStream},
+            },
+        },
+        path::PathBuf,
+        sync::{Arc, atomic::AtomicBool},
+        thread::{self, sleep},
+        time::Duration,
+    },
 };
 
 #[derive(Parser)]
@@ -185,9 +190,7 @@ impl Notifier {
 
 #[allow(clippy::absolute_paths)]
 impl seccomp::notify::Notifier for Notifier {
-    fn exempt(&self) -> Vec<(Action, Syscall)> {
-        vec![]
-    }
+    fn exempt(&self) -> Vec<(Action, Syscall)> { vec![] }
 
     /// Setup the `UnixStream`. We wait for the Monitor to setup the socket.
     fn prepare(&mut self) -> Result<(), String> {
@@ -217,42 +220,22 @@ impl seccomp::notify::Notifier for Notifier {
         let io = [IoSlice::new(name_bytes)];
         let fds = [fd.into_raw_fd()];
         let msgs = [ControlMessage::ScmRights(&fds)];
-        socket::sendmsg::<()>(raw_fd, &io, &msgs, MsgFlags::empty(), None)
-            .expect("Failed to send the FD");
+        socket::sendmsg::<()>(raw_fd, &io, &msgs, MsgFlags::empty(), None).expect("Failed to send the FD");
     }
 }
 
 /// Setup the environment needed to benchmark legacy versions.
 fn setup(cli: SetupArgs) -> Result<()> {
-    let root = Spawner::new("git")?
-        .args(["rev-parse", "--show-toplevel"])
-        .output(spawn::StreamMode::Pipe)
-        .spawn()?
-        .output_all()?;
-    let root = root.trim_suffix('\n');
-    chdir(root)?;
+    let root = S::n("git")?.ags(["rev-parse", "--show-toplevel"]).o(Pipe).sot()?;
+    chdir(root.as_str())?;
 
     let term = Arc::new(AtomicBool::new(false));
     flag::register(consts::SIGINT, Arc::clone(&term))?;
 
     if let Some(checkout) = &cli.checkout {
-        Spawner::new("git")?
-            .arg("stash")
-            .arg("-u")
-            .spawn()?
-            .wait()?;
-
-        // Checkout the desired state, but only for code and Cargo.
-        Spawner::new("git")?
-            .args(["checkout", checkout])
-            .spawn()?
-            .wait()?;
-
-        // Reset to the original state
-        Spawner::new("git")?
-            .args(["reset", "--hard"])
-            .spawn()?
-            .wait()?;
+        S::n("git")?.ags(["stash", "-u"]).sw()?;
+        S::n("git")?.ags(["checkout", checkout]).sw()?;
+        S::n("git")?.ags(["reset", "--hard"]).sw()?;
     }
 
     let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| format!("{root}/target"));
@@ -282,7 +265,12 @@ fn setup(cli: SetupArgs) -> Result<()> {
             "--symlink", "/usr/share/antimony/config/features", "/usr/share/antimony/features",
 
             "--ro-bind", &env::current_exe()?.to_string_lossy(), "/usr/sbin/antimony_bench",
-        ]).preserve_env(true).new_privileges(true).env("PATH", "/usr/sbin:/usr/bin").env("NOTIFY", "none").env("AT_LANDLOCK", "false");
+        ])
+        .preserve_env(true)
+        .new_privileges(true)
+        .env("PATH", "/usr/sbin:/usr/bin")
+        .env("NOTIFY", "none")
+        .env("AT_LANDLOCK", "false");
 
         let notify_socket = temp::Builder::new().create::<temp::Directory>()?;
         let mut filter = Filter::new(Action::Allow)?;
@@ -293,27 +281,25 @@ fn setup(cli: SetupArgs) -> Result<()> {
             String::from("antimony_bench"),
         ));
         handle.seccomp_i(filter);
-        let _monitor = Spawner::abs(current_exe()?.to_string_lossy())
-            .args(["monitor", &notify_socket.full().to_string_lossy()])
-            .output(spawn::StreamMode::Log(log::Level::Info))
-            .spawn()?;
+        let _monitor = S::a(current_exe()?.to_string_lossy())
+            .ags(["monitor", &notify_socket.full().to_string_lossy()])
+            .o(Log(log::Level::Info))
+            .s()?;
 
         println!("Building recipe");
-        let path = Spawner::abs(format!("{target_dir}/debug/antimony_build"))
-            .args(["--recipe", &cli.recipe])
-            .args(cli.builder_args.unwrap_or_default())
-            .preserve_env(true)
-            .output(spawn::StreamMode::Pipe)
-            .new_privileges(true)
-            .spawn()?
-            .output_all()?;
-        let path = path.trim_suffix('\n');
-        let antimony: String = path.to_owned() + "/antimony";
+        let path = S::a(format!("{target_dir}/debug/antimony_build"))
+            .ags(["--recipe", &cli.recipe])
+            .ags(cli.builder_args.unwrap_or_default())
+            .pre(true)
+            .o(Pipe)
+            .np(true)
+            .sot()?;
+        let antimony: String = path.clone() + "/antimony";
 
         #[rustfmt::skip]
             handle.args_i([
                 "--ro-bind", &antimony, "/usr/sbin/antimony",
-                "--ro-bind", path, "/usr/share/antimony/utilities",
+                "--ro-bind", &path, "/usr/share/antimony/utilities",
             ]);
 
         mount_roots(None, &handle)?;
@@ -327,22 +313,9 @@ fn setup(cli: SetupArgs) -> Result<()> {
 
     if cli.checkout.is_some() {
         // Undo the checkout
-        Spawner::new("git")?
-            .args(["checkout", "main"])
-            .spawn()?
-            .wait()?;
-
-        // Reset to the original state
-        Spawner::new("git")?
-            .args(["reset", "--hard"])
-            .spawn()?
-            .wait()?;
-
-        // Return uncommitted edits.
-        Spawner::new("git")?
-            .args(["stash", "pop"])
-            .spawn()?
-            .wait()?;
+        S::n("git")?.ags(["checkout", "main"]).sw()?;
+        S::n("git")?.ags(["reset", "--hard"]).sw()?;
+        S::n("git")?.ags(["stash", "pop"]).sw()?;
     }
     Ok(())
 }
@@ -389,14 +362,10 @@ fn run(cli: RunArgs) -> Result<()> {
 
     if benchmarks.contains(&Benchmark::Cold) {
         for profile in profiles {
-            let mut command: Vec<String> = [
-                "antimony",
-                if cli.manual_refresh { "run" } else { "refresh" },
-                profile,
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect();
+            let mut command: Vec<String> = ["antimony", if cli.manual_refresh { "run" } else { "refresh" }, profile]
+                .into_iter()
+                .map(String::from)
+                .collect();
 
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
@@ -425,35 +394,30 @@ fn run(cli: RunArgs) -> Result<()> {
 
     if benchmarks.contains(&Benchmark::Hot) {
         for profile in profiles {
-            let mut command: Vec<String> = ["antimony", "run", profile]
-                .into_iter()
-                .map(String::from)
-                .collect();
+            let mut command: Vec<String> = ["antimony", "run", profile].into_iter().map(String::from).collect();
 
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
             }
-            Spawner::new("hyperfine")?
-                .args(["--command-name", &format!("Hot {profile}"), "--warmup", "1"])
-                .args(args.clone())
-                .arg(command.join(" "))
-                .preserve_env(true)
-                .new_privileges(true)
-                .spawn()?
-                .wait()?;
+            S::n("hyperfine")?
+                .ags(["--command-name", &format!("Hot {profile}"), "--warmup", "1"])
+                .ags(args.clone())
+                .ag(command.join(" "))
+                .pre(true)
+                .np(true)
+                .sw()?;
         }
         thread::sleep(Duration::from_millis(100));
     }
 
     if benchmarks.contains(&Benchmark::Refresh) {
-        Spawner::new("hyperfine")?
-            .args(["--command-name", "System Refresh", "--warmup", "1"])
-            .args(args)
-            .arg("antimony refresh")
-            .preserve_env(true)
-            .new_privileges(true)
-            .spawn()?
-            .wait()?;
+        S::n("hyperfine")?
+            .ags(["--command-name", "System Refresh", "--warmup", "1"])
+            .ags(args)
+            .ag("antimony refresh")
+            .pre(true)
+            .np(true)
+            .sw()?;
     }
     Ok(())
 }
@@ -485,8 +449,7 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                 let res = match poll(&mut poll_fd, PollTimeout::from(100u8)) {
                     Ok(_) => {
                         if let Some(revents) = poll_fd[0].revents()
-                            && (revents.contains(PollFlags::POLLHUP)
-                                || revents.contains(PollFlags::POLLERR))
+                            && (revents.contains(PollFlags::POLLHUP) || revents.contains(PollFlags::POLLERR))
                         {
                             Err(anyhow!("Peer closed"))
                         } else {
@@ -498,11 +461,10 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                 };
 
                 match res {
-                    Ok(option) => {
+                    Ok(option) =>
                         if option.is_none() {
                             continue;
-                        }
-                    }
+                        },
                     Err(e) => {
                         println!("{e}");
                         break;

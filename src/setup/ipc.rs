@@ -1,45 +1,47 @@
-use crate::{
-    fab::{
-        bin::BINARY_ROOTS,
-        get_libraries,
-        lib::{mount_roots, write_sof},
-    },
-    setup::seccomp,
-    shared::{
-        atomic_write, create_parent, create_path,
-        env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
-        landlock::{LandlockPolicy, RW},
-        profile::{
-            ipc::{
-                DBus,
-                Portal::{self, Documents, FileChooser},
-            },
-            ns::Namespace,
+use {
+    crate::{
+        fab::{
+            bin::BINARY_ROOTS,
+            get_libraries,
+            lib::{mount_roots, write_sof},
         },
-        utility,
-        which::{AntimonyWhich, which},
+        setup::seccomp,
+        shared::{
+            atomic_write, create_parent, create_path,
+            env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
+            landlock::{LandlockPolicy, RW},
+            profile::{
+                ipc::{
+                    DBus,
+                    Portal::{self, Documents, FileChooser},
+                },
+                ns::Namespace,
+            },
+            utility,
+            which::{AntimonyWhich, which},
+        },
+        timer,
     },
-    timer,
+    anyhow::Result,
+    inotify::WatchMask,
+    landlock::ruleset::{Filesystem, Network, Scope},
+    log::{info, warn},
+    nix::{fcntl::OFlag, unistd::pipe2},
+    spawn::{Spawner, StreamMode},
+    std::{
+        env,
+        ffi::CString,
+        fs::{self, File},
+        io::Write,
+        os::{fd::AsRawFd, unix::net::UnixListener},
+        path::PathBuf,
+        str::FromStr,
+    },
+    temp::Temp,
+    user::as_effective,
+    wayrs_client::Connection,
+    wayrs_protocols::security_context_v1::WpSecurityContextManagerV1,
 };
-use anyhow::Result;
-use inotify::WatchMask;
-use landlock::ruleset::{Filesystem, Network, Scope};
-use log::{info, warn};
-use nix::{fcntl::OFlag, unistd::pipe2};
-use spawn::{Spawner, StreamMode};
-use std::{
-    env,
-    ffi::CString,
-    fs::{self, File},
-    io::Write,
-    os::{fd::AsRawFd, unix::net::UnixListener},
-    path::PathBuf,
-    str::FromStr,
-};
-use temp::Temp;
-use user::as_effective;
-use wayrs_client::Connection;
-use wayrs_protocols::security_context_v1::WpSecurityContextManagerV1;
 
 /// Get the Spawner used to run Proxy.
 #[allow(clippy::too_many_lines)]
@@ -111,10 +113,7 @@ pub fn run(
             policy.update("/", Filesystem::ReadDir | Filesystem::ReadFile);
 
             for lib in ["/usr/lib", "/usr/lib64", "/lib", "/lib64"] {
-                policy.update(
-                    lib,
-                    Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Execute,
-                );
+                policy.update(lib, Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Execute);
             }
 
             for bin in BINARY_ROOTS.iter() {
@@ -267,22 +266,14 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         if let Some(bind) = &ports.bind {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in bind {
-                policy_ports.insert(
-                    *port,
-                    [Network::BindTCP, Network::BindUDP].into_iter().collect(),
-                );
+                policy_ports.insert(*port, [Network::BindTCP, Network::BindUDP].into_iter().collect());
             }
         }
 
         if let Some(connect) = &ports.connect {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in connect {
-                policy_ports.insert(
-                    *port,
-                    [Network::ConnectTCP, Network::SendUDP]
-                        .into_iter()
-                        .collect(),
-                );
+                policy_ports.insert(*port, [Network::ConnectTCP, Network::SendUDP].into_iter().collect());
             }
         }
     }
@@ -389,39 +380,24 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     if let Some(dbus) = &ipc.dbus {
         let (proxy, post) = timer!(
             "::proxy_run",
-            run(
-                dbus,
-                args.instance,
-                info,
-                id,
-                args.profile.landlock.unwrap_or(true)
-            )
+            run(dbus, args.instance, info, id, args.profile.landlock.unwrap_or(true))
         )?;
 
         if let Some(portals) = &dbus.portals
-            && [FileChooser, Documents]
-                .iter()
-                .any(|portal| portals.contains(portal))
+            && [FileChooser, Documents].iter().any(|portal| portals.contains(portal))
         {
-            args.handle.args_i([
-                "--bind",
-                &format!("{runtime}/doc"),
-                &format!("{runtime}/doc"),
-            ]);
+            args.handle
+                .args_i(["--bind", &format!("{runtime}/doc"), &format!("{runtime}/doc")]);
         }
 
         if !args.run.dry {
             let network = ipc.network.as_ref().map_or((None, None, None), |network| {
-                (
-                    network.monitor,
-                    network.allowed.clone(),
-                    network.denied.clone(),
-                )
+                (network.monitor, network.allowed.clone(), network.denied.clone())
             });
 
             seccomp::install_filter(
                 "xdg-dbus-proxy",
-                &args.name,
+                &args.profile.name,
                 &None,
                 args.instance,
                 &args.sys_dir,

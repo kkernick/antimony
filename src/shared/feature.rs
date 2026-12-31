@@ -1,22 +1,21 @@
 #![allow(clippy::missing_errors_doc, clippy::absolute_paths)]
 //!  Features are miniature profiles used by the latter for common functionality.
 
-use super::profile::ipc::Ipc;
-use crate::shared::{
-    Map, Set, SortVec, edit, extend_option, extend_sortvec,
-    profile::{
-        Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces, seccomp::Seccomp,
+use {
+    super::profile::ipc::Ipc,
+    crate::shared::{
+        Map, Set, SortVec, edit, extend_option, extend_sortvec,
+        profile::{Profile, files::Files, home, hooks::Hooks, lib::Libraries, ns::Namespaces, seccomp::Seccomp},
+        store::{self, Object},
+        which::AntimonyWhich,
     },
-    store::{self, Object},
-    which::AntimonyWhich,
+    bitcode::{Decode, Encode},
+    log::{error, info, warn},
+    serde::{Deserialize, Serialize},
+    spawn::{S, StreamMode::Discard},
+    std::{hash::Hash, io, num::Saturating},
+    thiserror::Error,
 };
-use bitcode::{Decode, Encode};
-use log::{error, info, warn};
-use serde::{Deserialize, Serialize};
-use spawn::{Spawner, StreamMode};
-use std::io;
-use std::{hash::Hash, num::Saturating};
-use thiserror::Error;
 
 /// Errors reading feature files
 #[derive(Debug, Error)]
@@ -42,7 +41,7 @@ pub enum Error {
 }
 
 /// A Feature
-#[derive(Deserialize, Serialize, Default, Encode, Decode)]
+#[derive(Deserialize, Serialize, Default, Encode, Decode, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Feature {
     /// The name of the feature, such as wayland or pipewire.
@@ -88,25 +87,17 @@ pub struct Feature {
 }
 impl Feature {
     /// Get a feature from its name.
-    pub fn new(name: &str) -> Result<Self, Error> {
-        Ok(store::load::<Self>(name, Object::Feature)?)
-    }
+    pub fn new(name: &str) -> Result<Self, Error> { Ok(store::load::<Self>(name, Object::Feature)?) }
 
     /// Edit a feature.
-    pub fn edit(feat: &str) -> Result<Option<String>, edit::Error> {
-        edit::edit::<Self>(feat)
-    }
+    pub fn edit(feat: &str) -> Result<Option<String>, edit::Error> { edit::edit::<Self>(feat) }
 }
 impl PartialEq for Feature {
-    fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
-    }
+    fn eq(&self, other: &Self) -> bool { self.name == other.name }
 }
 impl Eq for Feature {}
 impl Hash for Feature {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.name.hash(state);
-    }
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) { self.name.hash(state); }
 }
 
 /// Replace {} names with the real values in the profile.
@@ -225,29 +216,17 @@ fn resolve_feature(
 }
 
 /// Resolve the final feature set, accounting for conflicts
-fn resolve_features(
-    features: &SortVec<String>,
-    conflicts: &SortVec<String>,
-) -> Result<Set<Feature>, Error> {
+fn resolve_features(features: &SortVec<String>, conflicts: &SortVec<String>) -> Result<Set<Feature>, Error> {
     let mut feature_list = Map::default();
     let mut searched = Set::default();
     let mut blacklist = conflicts.clone();
     let mut db = Map::default();
 
     for feat in features {
-        resolve_feature(
-            feat.as_str(),
-            &mut db,
-            &mut feature_list,
-            &mut blacklist,
-            &mut searched,
-        )?;
+        resolve_feature(feat.as_str(), &mut db, &mut feature_list, &mut blacklist, &mut searched)?;
     }
 
-    Ok(feature_list
-        .into_keys()
-        .filter_map(|name| db.remove(&name))
-        .collect())
+    Ok(feature_list.into_keys().filter_map(|name| db.remove(&name)).collect())
 }
 
 /// Add the definitions of a feature to a profile.
@@ -258,13 +237,12 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
     // something more complicated. It runs under the
     if let Some(condition) = feature.conditional.take() {
         let code = || -> anyhow::Result<i32> {
-            let code = Spawner::which::<AntimonyWhich>("bash")?
-                .args(["-c", &condition])
-                .preserve_env(true)
-                .output(StreamMode::Discard)
-                .error(StreamMode::Discard)
-                .spawn()?
-                .wait()?;
+            let code = S::w::<AntimonyWhich>("bash")?
+                .ags(["-c", &condition])
+                .pre(true)
+                .o(Discard)
+                .e(Discard)
+                .sw()?;
             Ok(code)
         }();
 
@@ -272,17 +250,11 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
             // The condition is satisfied; apply the feature.
             Ok(0) => {}
             Ok(code) => {
-                warn!(
-                    "Condition for feature {} not met (exit {code}); skipping",
-                    feature.name
-                );
+                warn!("Condition for feature {} not met (exit {code}); skipping", feature.name);
                 return;
             }
             Err(e) => {
-                error!(
-                    "Failed to check condition for feature {}: {e}; skipping",
-                    feature.name
-                );
+                error!("Failed to check condition for feature {}: {e}; skipping", feature.name);
                 return;
             }
         }
@@ -293,10 +265,7 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
     // application on the host directly. Even the broad features like `lib` and `bin` restrict access to
     // other processes, the possibility for root access, etc.
     if let Some(caveat) = feature.caveat.take() {
-        warn!(
-            "This profile uses a dangerous feature! {}: {}",
-            feature.name, caveat
-        );
+        warn!("This profile uses a dangerous feature! {}: {}", feature.name, caveat);
     }
 
     profile.preserve_env = match profile.preserve_env {
@@ -362,26 +331,24 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         // disable to false for compatibility, you cannot enable it.
         let disable = ipc.disable.take();
         p_ipc.disable = match p_ipc.disable {
-            Some(true) => {
+            Some(true) =>
                 if disable.is_some() {
                     disable
                 } else {
                     Some(true)
-                }
-            }
+                },
             Some(false) => Some(false),
             None => disable,
         };
 
         let no_flatpak = ipc.no_flatpak.take();
         p_ipc.no_flatpak = match p_ipc.no_flatpak {
-            Some(true) => {
+            Some(true) =>
                 if no_flatpak.is_some() {
                     no_flatpak
                 } else {
                     Some(true)
-                }
-            }
+                },
             Some(false) => Some(false),
             None => no_flatpak,
         };
@@ -391,12 +358,7 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         }
 
         let format_all = |ipc_list: Option<SortVec<String>>| -> Option<SortVec<String>> {
-            ipc_list.map(|ipc_list| {
-                ipc_list
-                    .into_iter()
-                    .filter_map(|f| format(f, map).ok())
-                    .collect()
-            })
+            ipc_list.map(|ipc_list| ipc_list.into_iter().filter_map(|f| format(f, map).ok()).collect())
         };
 
         if let Some(dbus) = ipc.dbus.take() {
@@ -438,17 +400,14 @@ fn add_feature(profile: &mut Profile, map: &Map<&str, String>, mut feature: Feat
         profile.landlock = Some(landlock);
     }
 
-    profile
-        .features
-        .get_or_insert_default()
-        .insert(feature.name);
+    profile.features.get_or_insert_default().insert(feature.name);
 }
 
 #[allow(clippy::literal_string_with_formatting_args)]
-pub fn fabricate(profile: &mut Profile, name: &str) -> Result<(), Error> {
+pub fn fabricate(profile: &mut Profile) -> Result<(), Error> {
     let mut map = Map::default();
-    map.insert("{name}", name.to_owned());
-    map.insert("{desktop}", profile.desktop(name).to_string());
+    map.insert("{name}", profile.name.clone());
+    map.insert("{desktop}", profile.desktop().to_string());
 
     if let Some(features) = &profile.features {
         for feature in resolve_features(features, profile.conflicts.get_or_insert_default())? {

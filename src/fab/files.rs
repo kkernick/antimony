@@ -1,15 +1,17 @@
-use crate::{
-    fab::{localize_home, localize_path, resolve},
-    shared::{
-        env::HOME,
-        landlock::{LandlockPolicy, RO, RW, RX, WX},
-        profile::files::{FILE_MODES, FileMode},
+use {
+    crate::{
+        fab::{localize_home, localize_path, resolve},
+        shared::{
+            env::HOME,
+            landlock::{LandlockPolicy, RO, RW, RX, WX},
+            profile::files::{FILE_MODES, FileMode},
+        },
     },
+    anyhow::Result,
+    landlock::ruleset::Filesystem,
+    spawn::Spawner,
+    std::{borrow::Cow, path::Path},
 };
-use anyhow::Result;
-use landlock::ruleset::Filesystem;
-use spawn::Spawner;
-use std::{borrow::Cow, path::Path};
 
 /// Localize and bind
 #[inline]
@@ -23,22 +25,14 @@ pub fn localize(
 ) -> Result<()> {
     let (src, dest) = localize_path(file, home)?;
     if let Some(source) = src {
-        handle.args_i([
-            Cow::Borrowed(mode.bind(can_try)),
-            source,
-            Cow::Borrowed(&dest),
-        ]);
+        handle.args_i([Cow::Borrowed(mode.bind(can_try)), source, Cow::Borrowed(&dest)]);
     } else {
         let resolved = if home && !file.starts_with("/home") {
             Cow::Owned(format!("{}/{file}", HOME.as_str()))
         } else {
             Cow::Borrowed(file)
         };
-        handle.args_i([
-            Cow::Borrowed(mode.bind(true)),
-            resolved,
-            Cow::Borrowed(&dest),
-        ]);
+        handle.args_i([Cow::Borrowed(mode.bind(true)), resolved, Cow::Borrowed(&dest)]);
     }
 
     if let Some(policy) = policy
@@ -124,12 +118,8 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
         if let Some(overlays) = &files.overlays {
             for overlay in overlays {
                 let path = resolve(Cow::Borrowed(overlay.as_str()));
-                info.handle.args_i([
-                    "--overlay-src",
-                    &path,
-                    "--tmp-overlay",
-                    &localize_home(&path),
-                ]);
+                info.handle
+                    .args_i(["--overlay-src", &path, "--tmp-overlay", &localize_home(&path)]);
             }
         }
 

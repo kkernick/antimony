@@ -66,18 +66,13 @@ pub enum Command {
     Info(info::Args),
 }
 impl Default for Command {
-    fn default() -> Self {
-        Self::Run(run::Args::default())
-    }
+    fn default() -> Self { Self::Run(run::Args::default()) }
 }
 
 #[cfg(test)]
 mod test {
-    use crate::cli::Cli;
-    use clap::CommandFactory;
+    use {crate::cli::Cli, clap::CommandFactory};
 
     #[test]
-    fn cli_validation() {
-        Cli::command().debug_assert();
-    }
+    fn cli_validation() { Cli::command().debug_assert(); }
 }

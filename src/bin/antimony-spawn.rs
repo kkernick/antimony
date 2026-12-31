@@ -20,15 +20,17 @@
 //! it runs does, or if it is hit with SIGTERM or SIGINT.
 #![allow(unused_crate_dependencies)]
 
-use antimony::shared::{Set, which::AntimonyWhich};
-use anyhow::Result;
-use clap::{Parser, ValueHint};
-use nix::unistd::chdir;
-use spawn::Spawner;
-use std::{
-    env,
-    os::fd::{FromRawFd, OwnedFd},
-    path::Path,
+use {
+    antimony::shared::Set,
+    anyhow::Result,
+    clap::{Parser, ValueHint},
+    nix::unistd::chdir,
+    spawn::Spawner,
+    std::{
+        env,
+        os::fd::{FromRawFd, OwnedFd},
+        path::Path,
+    },
 };
 
 #[derive(Parser)]
@@ -106,7 +108,7 @@ fn main() -> Result<()> {
         chdir(Path::new(&directory))?;
     }
 
-    let handle = Spawner::which::<AntimonyWhich>(cli.command)?;
+    let handle = Spawner::new(cli.command)?;
     if let Some(passthrough) = cli.passthrough {
         handle.args_i(passthrough);
     }

@@ -3,14 +3,16 @@
 //! Why? Because parsing xdg-open is a pain, and overwhelms our script parser.
 //! The previous solution was adding a simplified xdg-open through a direct file.
 
-use anyhow::{Result, bail};
-use dbus::{
-    Message,
-    arg::Variant,
-    blocking::{BlockingSender, LocalConnection},
-    strings::{BusName, Interface, Member},
+use {
+    anyhow::{Result, bail},
+    dbus::{
+        Message,
+        arg::Variant,
+        blocking::{BlockingSender, LocalConnection},
+        strings::{BusName, Interface, Member},
+    },
+    std::{collections::HashMap, env, fs::File, os::fd::OwnedFd, path::Path, time::Duration},
 };
-use std::{collections::HashMap, env, fs::File, os::fd::OwnedFd, path::Path, time::Duration};
 
 #[allow(clippy::absolute_paths)]
 fn main() -> Result<()> {
@@ -36,12 +38,10 @@ fn main() -> Result<()> {
     if let Ok(msg) = msg {
         let args: HashMap<&str, Variant<Box<dyn dbus::arg::RefArg>>> = HashMap::default();
         if uri {
-            connection
-                .send_with_reply_and_block(msg.append3("", arg, args), Duration::from_mins(1))?;
+            connection.send_with_reply_and_block(msg.append3("", arg, args), Duration::from_mins(1))?;
         } else {
             let fd = OwnedFd::from(File::open(arg)?);
-            connection
-                .send_with_reply_and_block(msg.append3("", fd, args), Duration::from_mins(1))?;
+            connection.send_with_reply_and_block(msg.append3("", fd, args), Duration::from_mins(1))?;
         }
     } else {
         bail!("Failed to send message to OpenURI Portal!");

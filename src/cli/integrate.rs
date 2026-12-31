@@ -1,29 +1,31 @@
 //! Integrate a profile into the DE.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::{
-    create_parent, create_path,
-    env::{CONFIG_HOME, DATA_HOME, HOME_PATH, SESSION_BUS},
-    profile::{
-        Profile,
-        ipc::Portal::{Documents, FileChooser},
+use {
+    crate::shared::{
+        create_parent, create_path,
+        env::{CONFIG_HOME, DATA_HOME, HOME_PATH, SESSION_BUS},
+        profile::{
+            Profile,
+            ipc::Portal::{Documents, FileChooser},
+        },
+        remove_file, validate_name,
+        which::which,
     },
-    remove_file, validate_name,
-    which::{AntimonyWhich, which},
+    anyhow::{Context, Result, anyhow, bail},
+    clap::{ValueEnum, ValueHint},
+    heck::ToTitleCase,
+    log::{info, warn},
+    spawn::S,
+    std::{
+        fmt::Write as FormatWrite,
+        fs::{self, File},
+        io::{ErrorKind, Write as IoWrite},
+        os::unix::fs::symlink,
+        path::Path,
+    },
+    user::{Mode, USER, UserScope},
 };
-use anyhow::{Context, Result, anyhow, bail};
-use clap::{ValueEnum, ValueHint};
-use heck::ToTitleCase;
-use log::{info, warn};
-use spawn::Spawner;
-use std::{
-    fmt::Write as FormatWrite,
-    fs::{self, File},
-    io::{ErrorKind, Write as IoWrite},
-    os::unix::fs::symlink,
-    path::Path,
-};
-use user::{Mode, USER, UserScope};
 
 #[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args)]
@@ -108,10 +110,7 @@ impl Args {
             // Load directly, since we can remove profiles that don't exist
             remove(&mut profile, &self)
         } else {
-            integrate(
-                &mut Profile::new(&self.profile, None, &None, None, false)?.0,
-                &self,
-            )
+            integrate(&mut Profile::new(&self.profile, None, &None, None, false)?.0, &self)
         }
     }
 }
@@ -132,7 +131,7 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
     let application = DATA_HOME
         .join("applications")
-        .join(format!("{}.desktop", profile.desktop(name)));
+        .join(format!("{}.desktop", profile.desktop()));
 
     match fs::remove_file(&application) {
         Err(e) => eprintln!("{}: {e}.", application.display()),
@@ -141,16 +140,16 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
     let xdg = CONFIG_HOME
         .join("autostart")
-        .join(format!("{}.desktop", profile.desktop(name)));
+        .join(format!("{}.desktop", profile.desktop()));
     match fs::remove_file(&xdg) {
         Err(e) => eprintln!("{}: {e}.", xdg.display()),
         Ok(()) => println!("Removed profile service integration"),
     }
 
-    let name = if profile.id(name) != profile.desktop(name) && cmd.shadow {
-        profile.id(name)
+    let name = if profile.id() != profile.desktop() && cmd.shadow {
+        profile.id()
     } else {
-        profile.desktop(name).into_owned()
+        profile.desktop().into_owned()
     };
 
     if let Some(config) = &mut profile.configuration {
@@ -161,9 +160,7 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
                 info.merge(profile.clone())?;
                 remove(&mut info, cmd)?;
             } else {
-                let config_desktop = DATA_HOME
-                    .join("applications")
-                    .join(format!("{name}-{config}.desktop"));
+                let config_desktop = DATA_HOME.join("applications").join(format!("{name}-{config}.desktop"));
                 match remove_file(config_desktop.as_path()) {
                     Ok(true) => println!("Removed configuration integration"),
                     Err(e) => eprintln!("{}: {e}.", config_desktop.display()),
@@ -183,10 +180,7 @@ pub fn remove(profile: &mut Profile, cmd: &Args) -> Result<()> {
         _ => {}
     }
 
-    let copy = DATA_HOME
-        .join("applications")
-        .join(format!("{name}.desktop"));
-
+    let copy = DATA_HOME.join("applications").join(format!("{name}.desktop"));
     if copy != application {
         match fs::remove_file(&copy) {
             Err(e) => eprintln!("{}: {e}.", copy.display()),
@@ -204,13 +198,7 @@ fn fix_exec(name: &str, local: &str, line: &mut String, config: Option<&str>, cm
         .map_or(" ", |index| &line[index.checked_add(1).unwrap_or(index)..]);
     match config {
         Some(config) => {
-            *line = String::from(
-                format!(
-                    "{name}=antimony run {} --config {config} {args}",
-                    cmd.profile
-                )
-                .trim(),
-            );
+            *line = String::from(format!("{name}=antimony run {} --config {config} {args}", cmd.profile).trim());
         }
         None => {
             *line = String::from(format!("{name}={local} {args}").trim());
@@ -272,9 +260,7 @@ fn manage_configurations(
                         info.merge(profile.clone())?;
                         integrate(&mut info, cmd)?;
                     } else {
-                        let config_desktop = DATA_HOME
-                            .join("applications")
-                            .join(format!("{name}-{config}.desktop"));
+                        let config_desktop = DATA_HOME.join("applications").join(format!("{name}-{config}.desktop"));
 
                         let mut contents = contents.clone();
                         for line in &mut contents {
@@ -327,24 +313,23 @@ fn make_shadow(desktop_file: &Path) -> Result<Vec<String>> {
 pub fn format_desktop(
     cmd: &Args,
     profile: &mut Profile,
-    name: &str,
     desktop_file: &Path,
     local: &str,
     out_path: &Path,
 ) -> Result<()> {
-    let name = if profile.id(name) != profile.desktop(name) && cmd.shadow {
+    let name = if profile.id() != profile.desktop() && cmd.shadow {
         // Create a shadow copy to turn on NoDisplay
         let local_desktop = make_shadow(desktop_file)?;
 
         // Write it out.
-        let shadow = out_path.join(format!("{}.desktop", profile.desktop(name)));
+        let shadow = out_path.join(format!("{}.desktop", profile.desktop()));
 
         create_parent(shadow.as_path())?;
 
         write!(File::create(shadow)?, "{}", local_desktop.join("\n"))?;
-        profile.id(name)
+        profile.id()
     } else {
-        profile.desktop(name).into_owned()
+        profile.desktop().into_owned()
     };
 
     let antimony_desktop = out_path.join(format!("{name}.desktop"));
@@ -352,8 +337,7 @@ pub fn format_desktop(
         bail!("Desktop file already exists!");
     }
 
-    let desktop =
-        fs::read_to_string(desktop_file).with_context(|| "Failed to read desktop file")?;
+    let desktop = fs::read_to_string(desktop_file).with_context(|| "Failed to read desktop file")?;
 
     // Make the new desktop file.
     info!("Creating desktop file from {}", desktop_file.display());
@@ -391,8 +375,7 @@ pub fn format_desktop(
             *line = String::from("DBusActivatable=false");
         }
 
-        if cmd.config_mode.unwrap_or_default() == ConfigMode::Action && line.starts_with("Actions=")
-        {
+        if cmd.config_mode.unwrap_or_default() == ConfigMode::Action && line.starts_with("Actions=") {
             append_actions(line);
         }
     }
@@ -402,7 +385,7 @@ pub fn format_desktop(
             Name=Run {} Natively\n\
             Exec={}",
         cmd.profile.to_title_case(),
-        profile.app_path(&cmd.profile)
+        profile.app_path()
     ));
 
     // Add configurations.
@@ -438,8 +421,10 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
     let local = HOME_PATH.join(".local").join("bin");
     match create_path(local.as_path()) {
         Ok(true) => {
-            println!("Creating a local bin folder at ~/.local/bin. You may need to update your PATH if you want
-            to launch sandboxed applications from the command line without the explicit path.");
+            println!(
+                "Creating a local bin folder at ~/.local/bin. You may need to update your PATH if you want
+            to launch sandboxed applications from the command line without the explicit path."
+            );
         }
         Err(e) if e.kind() != ErrorKind::AlreadyExists => {
             return Err(e.into());
@@ -468,21 +453,14 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
     let desktop_file = Path::new("/usr")
         .join("share")
         .join("applications")
-        .join(format!("{}.desktop", profile.desktop(name)));
+        .join(format!("{}.desktop", profile.desktop()));
 
     let out = DATA_HOME
         .join("applications")
-        .join(format!("{}.desktop", profile.desktop(name)));
+        .join(format!("{}.desktop", profile.desktop()));
 
     if desktop_file.exists() {
-        format_desktop(
-            cmd,
-            profile,
-            name,
-            &desktop_file,
-            &local,
-            &DATA_HOME.join("applications"),
-        )?;
+        format_desktop(cmd, profile, &desktop_file, &local, &DATA_HOME.join("applications"))?;
     } else if cmd.create_desktop {
         if out.exists() && !cmd.overwrite {
             bail!("Desktop file already exists!");
@@ -511,7 +489,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
         contents.extend([
             "[Desktop Action native]".to_owned(),
             format!("Name=Run {} Natively", name.to_title_case()),
-            format!("Exec={}", profile.app_path(&cmd.profile)),
+            format!("Exec={}", profile.app_path()),
         ]);
         create_parent(out.as_path())?;
 
@@ -519,11 +497,8 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
         fs::write(&out, contents.join("\n"))?;
     }
 
-    let autostart_name = format!("{}.desktop", profile.desktop(name));
-    let service_file = Path::new("/etc")
-        .join("xdg")
-        .join("autostart")
-        .join(&autostart_name);
+    let autostart_name = format!("{}.desktop", profile.desktop());
+    let service_file = Path::new("/etc").join("xdg").join("autostart").join(&autostart_name);
 
     if cmd.service {
         if service_file.exists() {
@@ -543,18 +518,13 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
             if let Some(ipc) = &profile.ipc
                 && let Some(dbus) = &ipc.dbus
                 && let Some(portals) = &dbus.portals
-                && [Documents, FileChooser]
-                    .iter()
-                    .any(|portal| portals.contains(portal))
+                && [Documents, FileChooser].iter().any(|portal| portals.contains(portal))
             {
                 after.push_str("After=xdg-document-portal.service\n");
             }
 
             let requires = format!("Requires=run-user-{}.mount", USER.real);
-            let environment = format!(
-                "Environment=DBUS_SESSION_BUS_ADDRESS={}",
-                SESSION_BUS.as_str()
-            );
+            let environment = format!("Environment=DBUS_SESSION_BUS_ADDRESS={}", SESSION_BUS.as_str());
             let mut exec = format!("ExecStart=antimony run {name}");
             if config {
                 exec.push_str(" -c %i");
@@ -596,11 +566,7 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
         if cmd.enable {
             let systemctl = |args: &[&str]| -> Result<()> {
-                Spawner::which::<AntimonyWhich>("systemctl")?
-                    .args(args.iter().copied())
-                    .preserve_env(true)
-                    .spawn()?
-                    .wait()?;
+                S::n("systemctl")?.ags(args.iter().copied()).pre(true).sw()?;
                 Ok(())
             };
 
@@ -617,18 +583,11 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
             println!("Service in place. Reload the daemon or reboot, and enable it!");
         }
     } else if service_file.exists() {
-        format_desktop(
-            cmd,
-            profile,
-            name,
-            &service_file,
-            &local,
-            &CONFIG_HOME.join("autostart"),
-        )?;
+        format_desktop(cmd, profile, &service_file, &local, &CONFIG_HOME.join("autostart"))?;
     } else if cmd.autostart {
         let autostart_path = CONFIG_HOME
             .join("autostart")
-            .join(format!("{}.desktop", profile.desktop(name)));
+            .join(format!("{}.desktop", profile.desktop()));
 
         if !autostart_path.exists() || cmd.overwrite {
             create_parent(autostart_path.as_path())?;

@@ -1,13 +1,15 @@
 //! Antimony's custom file-finder, crawling directories and indexing the results.
 
-use crate::{
-    fab::{get_cache, ldd, lib::ROOTS, write_cache},
-    shared::{Map, Set, sortvec::SortVec, store::Object},
-    timer,
+use {
+    crate::{
+        fab::{get_cache, ldd, lib::ROOTS, write_cache},
+        shared::{Map, Set, sortvec::SortVec, store::Object},
+        timer,
+    },
+    anyhow::Result,
+    rayon::prelude::*,
+    std::{borrow::Cow, fs, path::Path},
 };
-use anyhow::Result;
-use rayon::prelude::*;
-use std::{borrow::Cow, fs, path::Path};
 
 /// Each directory is indexed based on filetype, and a list of those files.
 /// Sorted Vecs enable binary search for prefix/exact wildcard patterns.
@@ -108,20 +110,13 @@ fn crawler(dir: &str, max: usize, depth: usize) -> Result<DirMap> {
 /// are crawled on top of the root.
 #[inline]
 pub fn recursive_crawl(dir: &str, max_depth: Option<usize>) -> Result<DirMap> {
-    timer!(
-        "::recursive_crawl",
-        crawler(dir, max_depth.unwrap_or(usize::MAX), 0)
-    )
+    timer!("::recursive_crawl", crawler(dir, max_depth.unwrap_or(usize::MAX), 0))
 }
 
 /// Extract the basename of a path (everything after the last `/`).
 #[must_use]
 #[inline]
-pub fn basename(s: &str) -> &str {
-    s.rfind('/')
-        .and_then(|i| i.checked_add(1))
-        .map_or(s, |i| &s[i..])
-}
+pub fn basename(s: &str) -> &str { s.rfind('/').and_then(|i| i.checked_add(1)).map_or(s, |i| &s[i..]) }
 
 /// Check if a given wildcard pattern matches a candidate.
 /// This only matches four forms of wildcard:
@@ -212,10 +207,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
     if !resolved.is_empty() {
         // For the lib case, we match against every root.
         let roots: Vec<String> = if lib {
-            ROOTS
-                .iter()
-                .map(|s| s.to_string_lossy().into_owned())
-                .collect()
+            ROOTS.iter().map(|s| s.to_string_lossy().into_owned()).collect()
         } else {
             vec!["/usr/bin".to_owned()]
         };
@@ -227,10 +219,7 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                 let (path, base) = if let Some(i) = pattern.rfind('/')
                     && let Some(i) = i.checked_add(1)
                 {
-                    (
-                        Cow::Owned(format!("{root}/{}", &pattern[..i])),
-                        &pattern[i..],
-                    )
+                    (Cow::Owned(format!("{root}/{}", &pattern[..i])), &pattern[i..])
                 } else {
                     (Cow::Borrowed(root), *pattern)
                 };
@@ -253,11 +242,10 @@ pub fn wildcards(patterns: &[String], lib: bool, filter: WildcardFilter) -> Resu
                                 match_patterns(base, links, &mut matched);
                             }
                         }
-                        WildcardFilter::Directories => {
+                        WildcardFilter::Directories =>
                             if let Some(dirs) = crawled.get(&DirType::Dir) {
                                 match_patterns(base, dirs, &mut matched);
-                            }
-                        }
+                            },
                     }
 
                     local.merge(matched);

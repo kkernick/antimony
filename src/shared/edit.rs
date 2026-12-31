@@ -1,16 +1,15 @@
 //! Edit a file.
 #![allow(clippy::missing_errors_doc, clippy::absolute_paths)]
 
-use crate::{
-    confirm,
-    shared::{env::EDITOR, which::AntimonyWhich},
+use {
+    crate::{confirm, shared::env::EDITOR},
+    log::error,
+    serde::{Serialize, de::DeserializeOwned},
+    spawn::S,
+    std::{fs, io},
+    thiserror::Error,
+    user::Mode,
 };
-use log::error;
-use serde::{Serialize, de::DeserializeOwned};
-use spawn::Spawner;
-use std::{fs, io};
-use thiserror::Error;
-use user::Mode;
 
 /// An error for issues around Profiles.
 #[derive(Debug, Error)]
@@ -36,7 +35,7 @@ pub enum Error {
 
     /// Errors managing a spawned profile
     #[error("Failed to communicate with editor: {0}")]
-    Handle(#[from] spawn::HandleError),
+    Handle(#[from] spawn::ShortError),
 
     /// Temp errors
     #[error("Temporary File Error: {0}")]
@@ -44,9 +43,7 @@ pub enum Error {
 }
 
 /// Edit a file via a temporary, committing the changes back into the file.
-pub fn edit<T: DeserializeOwned + Serialize + PartialEq>(
-    original: &str,
-) -> Result<Option<String>, Error> {
+pub fn edit<T: DeserializeOwned + Serialize + PartialEq>(original: &str) -> Result<Option<String>, Error> {
     let temp = temp::Builder::new()
         .owner(Mode::Real)
         .extension("toml")
@@ -59,11 +56,10 @@ pub fn edit<T: DeserializeOwned + Serialize + PartialEq>(
     //  2. Bails
     let buffer = loop {
         // Launch the editor.
-        Spawner::which::<AntimonyWhich>(EDITOR.as_str())?
-            .preserve_env(true)
-            .arg(temp.full().to_string_lossy())
-            .spawn()?
-            .wait()?;
+        S::n(EDITOR.as_str())?
+            .pre(true)
+            .ag(temp.full().to_string_lossy())
+            .sw()?;
 
         // Read the contents.
         match fs::read_to_string(temp.full()) {
@@ -79,11 +75,10 @@ pub fn edit<T: DeserializeOwned + Serialize + PartialEq>(
                 }
 
                 // If there's an error, make the user correct, or bail entirely.
-                Err(e) => {
+                Err(e) =>
                     if !confirm!("Syntax error: {e}\nTry again")? {
                         return Ok(None);
-                    }
-                }
+                    },
             },
             Err(e) => {
                 error!("Failed to read temporary profile: {e}");

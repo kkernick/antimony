@@ -20,13 +20,15 @@
 //! for the principal backends, but more Backends may be created in the future, so the dynamic nature
 //! of the Memory Cache will remain until I see fit to change it :)
 
-use crate::shared::{
-    Map, Set,
-    cache::{self, CacheStatic},
-    store::{BackingStore, CACHE_STORE, OBJECTS, Object},
+use {
+    crate::shared::{
+        Map, Set,
+        cache::{self, CacheStatic},
+        store::{BackingStore, CACHE_STORE, OBJECTS, Object},
+    },
+    dashmap::DashMap,
+    std::{io, sync::LazyLock},
 };
-use dashmap::DashMap;
-use std::{io, sync::LazyLock};
 
 /// A mapping of names to bytes
 type Table = Map<String, Vec<u8>>;
@@ -42,8 +44,7 @@ pub fn flush() {
 static CACHE: CacheStatic<String, DashMap<Object, Table>> = LazyLock::new(DashMap::default);
 
 /// The front end to the cache.
-static MEM_STORE: LazyLock<cache::Cache<String, DashMap<Object, Table>>> =
-    LazyLock::new(|| cache::Cache::new(&CACHE));
+static MEM_STORE: LazyLock<cache::Cache<String, DashMap<Object, Table>>> = LazyLock::new(|| cache::Cache::new(&CACHE));
 
 /// The Memory Store
 pub struct Store {
@@ -82,22 +83,17 @@ impl Store {
     /// ## Errors
     /// If any record could not be flushed to the underlying store.
     pub fn flush(&self) -> Result<(), super::Error> {
-        OBJECTS
-            .into_iter()
-            .try_for_each(|object| -> Result<(), super::Error> {
-                if let Ok(map) = self.get(object) {
-                    self.backend.bulk(
-                        map.into_iter()
-                            .filter_map(|name| {
-                                self.bytes(&name, object)
-                                    .map_or(None, |content| Some((name, content)))
-                            })
-                            .collect(),
-                        object,
-                    )?;
-                }
-                Ok(())
-            })
+        OBJECTS.into_iter().try_for_each(|object| -> Result<(), super::Error> {
+            if let Ok(map) = self.get(object) {
+                self.backend.bulk(
+                    map.into_iter()
+                        .filter_map(|name| self.bytes(&name, object).map_or(None, |content| Some((name, content))))
+                        .collect(),
+                    object,
+                )?;
+            }
+            Ok(())
+        })
     }
 }
 impl super::BackingStore for Store {
@@ -124,9 +120,7 @@ impl super::BackingStore for Store {
                 Ok(bytes)
             }
             // Only treat a missing file as absence; propagate real I/O errors.
-            Err(super::Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
-                Err(super::Error::Mem("No such value"))
-            }
+            Err(super::Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => Err(super::Error::Mem("No such value")),
             Err(e) => Err(e),
         }
     }
@@ -151,11 +145,7 @@ impl super::BackingStore for Store {
         self.dump(name, object, content.as_bytes())
     }
 
-    fn bulk(
-        &self,
-        entries: Map<String, Vec<u8>>,
-        object: super::Object,
-    ) -> Result<(), super::Error> {
+    fn bulk(&self, entries: Map<String, Vec<u8>>, object: super::Object) -> Result<(), super::Error> {
         entries
             .iter()
             .try_for_each(|(name, content)| self.dump(name, object, content))
@@ -194,9 +184,7 @@ impl super::BackingStore for Store {
     }
 
     #[inline]
-    fn flush(&self) -> Result<(), super::Error> {
-        Self::flush(self)
-    }
+    fn flush(&self) -> Result<(), super::Error> { Self::flush(self) }
 
     fn purge(&self, object: Object) -> Result<(), super::Error> {
         MEM_STORE

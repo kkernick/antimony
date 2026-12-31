@@ -1,17 +1,19 @@
 //! Edit profiles/features, Create New Ones, and Modify the Default.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::{
-    env::AT_CONFIG,
-    feature::Feature,
-    privileged,
-    profile::Profile,
-    store::{Object, SYSTEM_STORE, USER_STORE},
+use {
+    crate::shared::{
+        env::AT_CONFIG,
+        feature::Feature,
+        privileged,
+        profile::Profile,
+        store::{Object, SYSTEM_STORE, USER_STORE},
+    },
+    anyhow::bail,
+    clap::ValueHint,
+    console::style,
+    std::fs,
 };
-use anyhow::bail;
-use clap::ValueHint;
-use console::style;
-use std::fs;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -43,8 +45,7 @@ impl Args {
                 if let Ok(str) = system {
                     (str, false)
                 } else {
-                    let str =
-                        fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
+                    let str = fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
                     SYSTEM_STORE.borrow().store(&self.name, table, &str)?;
                     (str, true)
                 }
@@ -59,8 +60,7 @@ impl Args {
         } else {
             (
                 {
-                    let str =
-                        fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
+                    let str = fs::read_to_string(AT_CONFIG.join(kind).with_extension(table.extension()))?;
                     USER_STORE.borrow().store(&self.name, table, &str)?;
                     str
                 },
@@ -84,8 +84,7 @@ impl Args {
             if self.name == "default" || self.feature {
                 eprintln!(
                     "{}",
-                    style("Note: Profiles will not use your changes until you refresh them.")
-                        .yellow()
+                    style("Note: Profiles will not use your changes until you refresh them.").yellow()
                 );
             }
         } else if new {

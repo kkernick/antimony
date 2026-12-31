@@ -4,49 +4,48 @@
 //! It also captures networking information and stores that.
 #![allow(unused_crate_dependencies)]
 
-use antimony::shared::{
-    self, Map, Set, create_parent,
-    network::{NetworkCall, RESOLVERS, host_allowed, learn_hostname, rdns},
-    profile::seccomp::Policy,
-    seccomp::{SeccompPolicy, get_num, receive_fd, send_packet},
-};
-use anyhow::{Result, anyhow, bail};
-use clap::{Parser, ValueHint};
-use heck::ToTitleCase;
-use log::error;
-use nix::{
-    errno::Errno,
-    libc::{EPERM, PR_SET_SECCOMP},
-    poll::{PollFd, PollFlags, PollTimeout, poll},
-    sys::{
-        signal::{
-            Signal::{SIGKILL, SIGTERM},
-            kill,
+use {
+    antimony::shared::{
+        self, Map, Set, create_parent,
+        network::{NetworkCall, RESOLVERS, host_allowed, learn_hostname, rdns},
+        profile::seccomp::Policy,
+        seccomp::{SeccompPolicy, get_num, receive_fd, send_packet},
+    },
+    anyhow::{Result, anyhow, bail},
+    clap::{Parser, ValueHint},
+    heck::ToTitleCase,
+    log::error,
+    nix::{
+        errno::Errno,
+        libc::{EPERM, PR_SET_SECCOMP},
+        poll::{PollFd, PollFlags, PollTimeout, poll},
+        sys::{
+            signal::{
+                Signal::{SIGKILL, SIGTERM},
+                kill,
+            },
+            socket::{AddressFamily, MsgFlags, NetlinkAddr, SockFlag, SockProtocol, SockType, bind, recv, socket},
         },
-        socket::{
-            AddressFamily, MsgFlags, NetlinkAddr, SockFlag, SockProtocol, SockType, bind, recv,
-            socket,
+        unistd::{Pid, getpgid},
+    },
+    parking_lot::{Mutex, ReentrantMutex},
+    seccomp::{notify::Pair, syscall::Syscall},
+    signal_hook::{consts, flag},
+    std::{
+        fs, io,
+        net::IpAddr,
+        os::{
+            fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
+            unix::net::UnixListener,
         },
+        path::{Path, PathBuf},
+        sync::{
+            Arc, LazyLock,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::Duration,
     },
-    unistd::{Pid, getpgid},
-};
-use parking_lot::{Mutex, ReentrantMutex};
-use seccomp::{notify::Pair, syscall::Syscall};
-use signal_hook::{consts, flag};
-use std::{
-    fs, io,
-    net::IpAddr,
-    os::{
-        fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
-        unix::net::UnixListener,
-    },
-    path::{Path, PathBuf},
-    sync::{
-        Arc, LazyLock,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-    time::Duration,
 };
 
 /// The `prctl` syscall number
@@ -76,6 +75,10 @@ pub struct Cli {
     /// The profile name
     #[arg(short, long, value_name = "PROFILE", value_hint = ValueHint::CommandName)]
     pub profile: String,
+
+    /// The configuration name, when running under a profile configuration.
+    #[arg(short, long, value_name = "CONFIG")]
+    pub config: Option<String>,
 
     /// What policy we're working under.
     /// In Permissive Mode, all syscalls are saved immediately.
@@ -150,11 +153,7 @@ pub fn poll_timeout(poll_fd: &mut [PollFd<'_>; 1], term: &Arc<AtomicBool>) -> Re
 /// ## Errors
 /// If binding to the audit socket fails or reading from it does.
 #[allow(clippy::needless_pass_by_value)]
-pub fn audit_reader(
-    profile: String,
-    term: Arc<AtomicBool>,
-    db_fd: Arc<ReentrantMutex<OwnedFd>>,
-) -> Result<()> {
+pub fn audit_reader(profile: String, term: Arc<AtomicBool>, db_fd: Arc<ReentrantMutex<OwnedFd>>) -> Result<()> {
     const BUFFER_SIZE: usize = 4096;
 
     // Open Netlink socket for audit
@@ -176,11 +175,10 @@ pub fn audit_reader(
 
     while !term.load(Ordering::Relaxed) {
         match poll_timeout(&mut poll_fd, &term) {
-            Ok(option) => {
+            Ok(option) =>
                 if option.is_none() {
                     continue;
-                }
-            }
+                },
             Err(e) => {
                 println!("{e}");
                 break;
@@ -195,28 +193,19 @@ pub fn audit_reader(
                 let msg = String::from_utf8_lossy(&buf[..size]);
                 if msg.contains("syscall=") {
                     // Grab the executable name
-                    let exe = if let Some(exe_match) =
-                        msg.split_whitespace().find(|s| s.starts_with("exe="))
-                    {
-                        exe_match
-                            .trim_start_matches("exe=")
-                            .trim_matches('"')
-                            .to_owned()
+                    let exe = if let Some(exe_match) = msg.split_whitespace().find(|s| s.starts_with("exe=")) {
+                        exe_match.trim_start_matches("exe=").trim_matches('"').to_owned()
                     } else {
                         continue;
                     };
 
                     // Grab the syscall name.
-                    let syscall = if let Some(syscall_match) =
-                        msg.split_whitespace().find(|s| s.starts_with("syscall="))
-                    {
-                        syscall_match
-                            .trim_start_matches("syscall=")
-                            .to_owned()
-                            .parse::<i32>()
-                    } else {
-                        continue;
-                    };
+                    let syscall =
+                        if let Some(syscall_match) = msg.split_whitespace().find(|s| s.starts_with("syscall=")) {
+                            syscall_match.trim_start_matches("syscall=").to_owned().parse::<i32>()
+                        } else {
+                            continue;
+                        };
 
                     // If everything is valid, log it.
                     if let Ok(syscall) = syscall {
@@ -258,13 +247,7 @@ pub enum Verdict {
 /// ## Errors
 /// If the process cannot be spawned.
 #[allow(clippy::arithmetic_side_effects)]
-pub fn notify(
-    profile: &str,
-    call: i32,
-    path: &Path,
-    pid: u32,
-    mode: &mut Policy,
-) -> Result<Verdict> {
+pub fn notify(profile: &str, call: i32, path: &Path, pid: u32, mode: &mut Policy) -> Result<Verdict> {
     let name = Syscall::get_name(call)?;
     let out = notify::action(
         format!(
@@ -403,11 +386,10 @@ pub fn notify_reader(
 
     while !term.load(Ordering::Relaxed) {
         match poll_timeout(&mut poll_fd, &term) {
-            Ok(option) => {
+            Ok(option) =>
                 if option.is_none() {
                     continue;
-                }
-            }
+                },
             Err(e) => {
                 println!("{e}");
                 break;
@@ -444,8 +426,7 @@ pub fn notify_reader(
                         let mut res = || -> Result<()> {
                             let net_fd = args[0];
                             let destinations = net_call.destinations(pid, &args, i)?;
-                            let has_dns_destination =
-                                destinations.iter().flatten().any(|dest| dest.port() == 53);
+                            let has_dns_destination = destinations.iter().flatten().any(|dest| dest.port() == 53);
                             let mut observed_resolvers: Vec<IpAddr> = Vec::new();
                             if has_dns_destination {
                                 fds.entry(pid).or_default().insert(net_fd);
@@ -463,12 +444,7 @@ pub fn notify_reader(
                             if should_inspect_dns && let Some(names) = net_call.names(pid, &args) {
                                 for qname in names {
                                     let qname = qname.trim_end_matches('.').to_lowercase();
-                                    let value = host_allowed(
-                                        &allowed.lock(),
-                                        &denied.lock(),
-                                        &qname,
-                                        &destinations,
-                                    );
+                                    let value = host_allowed(&allowed.lock(), &denied.lock(), &qname, &destinations);
 
                                     let verdict = if let Some(allowed) = value {
                                         if allowed {
@@ -480,9 +456,8 @@ pub fn notify_reader(
                                             Policy::Enforcing => Ok(Verdict::Deny),
                                             Policy::Disabled => Ok(Verdict::Allow),
                                             Policy::Permissive => Ok(Verdict::Save),
-                                            Policy::Notifying => network_notify(
-                                                &name, &qname, &allowed, &denied, &db_fd,
-                                            ),
+                                            Policy::Notifying =>
+                                                network_notify(&name, &qname, &allowed, &denied, &db_fd),
                                         }?
                                     };
 
@@ -494,9 +469,7 @@ pub fn notify_reader(
                                         Verdict::Save => {
                                             allowed.lock().insert(qname.clone());
                                             learn_hostname(&qname);
-                                            if let Err(e) =
-                                                send_packet(name.clone(), qname, None, true, &db_fd)
-                                            {
+                                            if let Err(e) = send_packet(name.clone(), qname, None, true, &db_fd) {
                                                 error!("Failed to save to DB: {e}");
                                             }
                                         }
@@ -528,20 +501,11 @@ pub fn notify_reader(
                             ];
 
                             // Pick one representative hostname for notifications and persistence.
-                            let qname = qnames
-                                .iter()
-                                .min()
-                                .cloned()
-                                .unwrap_or_else(|| dest.to_string());
+                            let qname = qnames.iter().min().cloned().unwrap_or_else(|| dest.to_string());
 
                             let mut verdict = None;
                             for candidate in &qnames {
-                                let value = host_allowed(
-                                    &allowed.lock(),
-                                    &denied.lock(),
-                                    candidate,
-                                    &[Some(dest)],
-                                );
+                                let value = host_allowed(&allowed.lock(), &denied.lock(), candidate, &[Some(dest)]);
 
                                 match value {
                                     Some(false) => {
@@ -556,9 +520,7 @@ pub fn notify_reader(
                             let verdict = match verdict {
                                 Some(verdict) => verdict,
                                 None => match network {
-                                    Policy::Notifying => {
-                                        network_notify(&name, &qname, &allowed, &denied, &db_fd)?
-                                    }
+                                    Policy::Notifying => network_notify(&name, &qname, &allowed, &denied, &db_fd)?,
                                     Policy::Enforcing => Verdict::Deny,
                                     Policy::Disabled => Verdict::Allow,
                                     Policy::Permissive => Verdict::Save,
@@ -573,9 +535,7 @@ pub fn notify_reader(
                                 Verdict::Save => {
                                     allowed.lock().insert(qname.clone());
                                     learn_hostname(&qname);
-                                    if let Err(e) =
-                                        send_packet(name.clone(), qname, None, true, &db_fd)
-                                    {
+                                    if let Err(e) = send_packet(name.clone(), qname, None, true, &db_fd) {
                                         error!("Failed to save to DB: {e}");
                                     }
                                 }
@@ -627,11 +587,7 @@ pub fn notify_reader(
                             // If the syscall is already saved for this binary, allow it
                             // without asking, regardless of whether network monitoring is
                             // enabled.
-                            if policy
-                                .binaries
-                                .get(&path)
-                                .is_some_and(|calls| calls.contains(&call))
-                            {
+                            if policy.binaries.get(&path).is_some_and(|calls| calls.contains(&call)) {
                                 allow_calls.entry(path).or_default().insert(call);
                                 return;
                             }
@@ -656,13 +612,7 @@ pub fn notify_reader(
                                     deny_calls.entry(path).or_default().insert(call);
                                 }
                                 Verdict::Save => {
-                                    if let Err(e) = send_packet(
-                                        name.clone(),
-                                        path.clone(),
-                                        Some(call),
-                                        true,
-                                        &db_fd,
-                                    ) {
+                                    if let Err(e) = send_packet(name.clone(), path.clone(), Some(call), true, &db_fd) {
                                         error!("Failed to send packet to update database: {e}");
                                     }
                                     allow_calls.entry(path).or_default().insert(call);
@@ -688,10 +638,8 @@ pub fn notify_reader(
                     // We handle both cases, and only ignore filters that would have actually worked.
                     let seccomp_requested = if call == *PRCTL {
                         args[0] == PR_SET_SECCOMP as u64 && args[1] != 0
-                    } else if call == *SECCOMP {
-                        args[2] != 0
                     } else {
-                        false
+                        call == *SECCOMP && args[2] != 0
                     };
                     if seccomp_requested {
                         println!("Ignoring SECCOMP request");
@@ -731,6 +679,13 @@ fn main() -> Result<()> {
     create_parent(monitor_path.as_path())?;
     let listener = UnixListener::bind(&monitor_path)?;
 
+    // Configurations store their policy under "profile-config"
+    let policy_name = if let Some(config) = &cli.config {
+        format!("{}-{config}", cli.profile)
+    } else {
+        cli.profile.clone()
+    };
+
     let db_fd = Arc::new(ReentrantMutex::new(unsafe { OwnedFd::from_raw_fd(cli.fd) }));
     let term = Arc::new(AtomicBool::new(false));
     flag::register(consts::SIGINT, Arc::clone(&term))?;
@@ -739,29 +694,18 @@ fn main() -> Result<()> {
     let _audit = if cli.audit {
         println!("Spawning audit reader");
         let audit_term = Arc::clone(&term);
-        let profile_clone = cli.profile.clone();
         let db_clone = Arc::clone(&db_fd);
-        Some(thread::spawn(move || {
-            audit_reader(profile_clone, audit_term, db_clone)
-        }))
+        Some(thread::spawn(move || audit_reader(policy_name, audit_term, db_clone)))
     } else {
         None
     };
 
     let mode: Arc<Mutex<Option<Policy>>> = Arc::new(Mutex::new(cli.mode));
     let allowed: Arc<Mutex<Set<String>>> = Arc::new(Mutex::new(
-        cli.allow_urls
-            .clone()
-            .unwrap_or_default()
-            .into_iter()
-            .collect(),
+        cli.allow_urls.clone().unwrap_or_default().into_iter().collect(),
     ));
     let denied: Arc<Mutex<Set<String>>> = Arc::new(Mutex::new(
-        cli.deny_urls
-            .clone()
-            .unwrap_or_default()
-            .into_iter()
-            .collect(),
+        cli.deny_urls.clone().unwrap_or_default().into_iter().collect(),
     ));
 
     // Loop and accept new FDs.

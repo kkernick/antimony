@@ -1,12 +1,17 @@
 //! Export user-profiles
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::{
-        create_path, env::PWD, store::{Object, SYSTEM_STORE, USER_STORE}, validate_name,
-    };
-use anyhow::Result;
-use clap::ValueHint;
-use std::{fs, path::PathBuf};
+use {
+    crate::shared::{
+        create_path,
+        env::PWD,
+        store::{Object, SYSTEM_STORE, USER_STORE},
+        validate_name,
+    },
+    anyhow::Result,
+    clap::ValueHint,
+    std::{fs, path::PathBuf},
+};
 
 #[derive(clap::Args)]
 pub struct Args {

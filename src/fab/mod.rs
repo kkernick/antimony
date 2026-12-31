@@ -7,41 +7,43 @@ pub mod files;
 pub mod lib;
 pub mod ns;
 
-use crate::{
-    fab::lib::ROOTS,
-    shared::{
-        ThreadMap,
-        cache::{self, CacheStatic},
-        env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME},
-        landlock::LandlockPolicy,
-        profile::Profile,
-        sortvec::SortVec,
-        store::{CACHE_STORE, Object},
+use {
+    crate::{
+        fab::lib::ROOTS,
+        shared::{
+            ThreadMap,
+            cache::{self, CacheStatic},
+            env::{AT_HOME, CONFIG_HOME, DATA_HOME, HOME},
+            landlock::LandlockPolicy,
+            profile::Profile,
+            sortvec::SortVec,
+            store::{CACHE_STORE, Object},
+        },
+        timer,
     },
-    timer,
-};
-use anyhow::Result;
-use dashmap::DashMap;
-use foldhash::fast::FixedState;
-use heck::ToTitleCase;
-use log::debug;
-use path_clean::clean;
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
-use spawn::{Spawner, StreamMode};
-use std::{
-    borrow::Cow,
-    env,
-    fs::{self, File},
-    hash::BuildHasher,
-    io::{self, Read},
-    path::{Path, PathBuf},
-    sync::{
-        LazyLock,
-        atomic::{AtomicBool, Ordering},
+    anyhow::Result,
+    dashmap::DashMap,
+    foldhash::fast::FixedState,
+    heck::ToTitleCase,
+    log::debug,
+    path_clean::clean,
+    rayon::iter::{IntoParallelIterator, ParallelIterator},
+    spawn::{Spawner, StreamMode},
+    std::{
+        borrow::Cow,
+        env,
+        fs::{self, File},
+        hash::BuildHasher,
+        io::{self, Read},
+        path::{Path, PathBuf},
+        sync::{
+            LazyLock,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
     },
-    thread,
+    temp::Temp,
 };
-use temp::Temp;
 
 /// ELF constants.
 pub static ELF_MAGIC: [u8; 4] = [0x7F, b'E', b'L', b'F'];
@@ -51,7 +53,6 @@ pub static E_TYPE_OFFSET: usize = 16;
 pub struct FabInfo<'a> {
     pub profile: &'a mut Profile,
     pub handle: &'a Spawner,
-    pub name: &'a str,
     pub instance: &'a Temp,
     pub sys_dir: &'a Path,
     pub policy: &'a mut Option<LandlockPolicy>,
@@ -61,8 +62,7 @@ pub struct FabInfo<'a> {
 static L1_CACHE: CacheStatic<Object, ThreadMap<String, Vec<u8>>> = LazyLock::new(DashMap::default);
 
 /// The L1 Cache for get/write cache.
-static L1: LazyLock<cache::Cache<Object, ThreadMap<String, Vec<u8>>>> =
-    LazyLock::new(|| cache::Cache::new(&L1_CACHE));
+static L1: LazyLock<cache::Cache<Object, ThreadMap<String, Vec<u8>>>> = LazyLock::new(|| cache::Cache::new(&L1_CACHE));
 
 /// Antimony's parallel pool, used by the fabricators.
 ///
@@ -73,11 +73,7 @@ pub static POOL: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
     timer!(
         "::thread_pool",
         rayon::ThreadPoolBuilder::new()
-            .num_threads(
-                thread::available_parallelism()
-                    .map_or(1, |n| usize::from(n) / 2)
-                    .max(1),
-            )
+            .num_threads(thread::available_parallelism().map_or(1, |n| usize::from(n) / 2).max(1),)
             .build()
             .expect("Failed to build thread pool")
     )
@@ -102,29 +98,25 @@ pub fn find_folders(name: &str, aliases: Option<SortVec<String>>) -> SortVec<Str
         .map(|name| {
             // Each is sent to the library fabricator, in case they contain anything,
             // and are then mounted directly.
-            [
-                Path::new("/etc"),
-                Path::new("/usr/share"),
-                Path::new("/opt"),
-            ]
-            .into_iter()
-            .flat_map(|path| {
-                [
-                    Cow::Borrowed(&name),
-                    Cow::Owned(name.to_title_case()),
-                    Cow::Owned(name.to_lowercase()),
-                ]
+            [Path::new("/etc"), Path::new("/usr/share"), Path::new("/opt")]
                 .into_iter()
-                .filter_map(|name| {
-                    let path = path.join(name.as_ref());
-                    if path.exists() {
-                        Some(path.to_string_lossy().into_owned())
-                    } else {
-                        None
-                    }
+                .flat_map(|path| {
+                    [
+                        Cow::Borrowed(&name),
+                        Cow::Owned(name.to_title_case()),
+                        Cow::Owned(name.to_lowercase()),
+                    ]
+                    .into_iter()
+                    .filter_map(|name| {
+                        let path = path.join(name.as_ref());
+                        if path.exists() {
+                            Some(path.to_string_lossy().into_owned())
+                        } else {
+                            None
+                        }
+                    })
                 })
-            })
-            .collect::<SortVec<_>>()
+                .collect::<SortVec<_>>()
         })
         .flatten()
         .collect()
@@ -132,9 +124,7 @@ pub fn find_folders(name: &str, aliases: Option<SortVec<String>>) -> SortVec<Str
 
 #[inline]
 #[must_use]
-pub fn hash(i: &str) -> String {
-    format!("{}", FixedState::with_seed(0).hash_one(i))
-}
+pub fn hash(i: &str) -> String { format!("{}", FixedState::with_seed(0).hash_one(i)) }
 
 /// Get cached definitions.
 #[inline]
@@ -146,8 +136,7 @@ pub fn get_cache<T: bitcode::DecodeOwned>(name: &str, object: Object) -> Result<
         Ok(Some(content))
     } else if let Ok(bytes) = CACHE_STORE.borrow().bytes(&hash(name), object) {
         let content = bitcode::decode(bytes.as_slice())?;
-        L1.insert(object, ThreadMap::default())
-            .insert(name.to_owned(), bytes);
+        L1.insert(object, ThreadMap::default()).insert(name.to_owned(), bytes);
         Ok(Some(content))
     } else {
         Ok(None)
@@ -163,11 +152,7 @@ pub fn write_cache<T: bitcode::Encode>(name: &str, content: T, object: Object) -
 }
 
 #[inline]
-pub fn in_lib(path: &str) -> bool {
-    ROOTS
-        .iter()
-        .any(|r| Path::new(path).starts_with(r.as_path()))
-}
+pub fn in_lib(path: &str) -> bool { ROOTS.iter().any(|r| Path::new(path).starts_with(r.as_path())) }
 
 /// Filter non-elf files.
 #[inline]
@@ -226,9 +211,7 @@ pub fn ldd(path: &str) -> Result<SortVec<String>> {
                         if let Some(start) = e.find('/')
                             && let Some(end) = e[start..].find(' ')
                         {
-                            Some(String::from(
-                                &e[start..start.checked_add(end).unwrap_or(e.len())],
-                            ))
+                            Some(String::from(&e[start..start.checked_add(end).unwrap_or(e.len())]))
                         } else {
                             None
                         }
@@ -273,12 +256,11 @@ pub fn ldd(path: &str) -> Result<SortVec<String>> {
 /// ```
 pub fn get_libraries(path: &str) -> Result<SortVec<String>> {
     timer!("::get_libraries", {
-        let libraries =
-            if let Ok(Some(libraries)) = get_cache::<SortVec<String>>(path, Object::Library) {
-                libraries
-            } else {
-                write_cache(path, ldd(path)?, Object::Library)?
-            };
+        let libraries = if let Ok(Some(libraries)) = get_cache::<SortVec<String>>(path, Object::Library) {
+            libraries
+        } else {
+            write_cache(path, ldd(path)?, Object::Library)?
+        };
         Ok(libraries)
     })
 }
@@ -389,9 +371,7 @@ pub fn replace_home_prefix<'a>(path: &'a str, from: &str, to: &str) -> Cow<'a, s
 /// assert!(antimony::fab::localize_home("/home/test/file") == "/home/antimony/file");
 /// ```
 #[inline]
-pub fn localize_home(path: &str) -> Cow<'_, str> {
-    replace_home_prefix(path, HOME.as_str(), "/home/antimony")
-}
+pub fn localize_home(path: &str) -> Cow<'_, str> { replace_home_prefix(path, HOME.as_str(), "/home/antimony") }
 
 /// Localize a path, returning the resolved source, and where it should be mounted in the sandbox.
 /// This is a rather complicated function because it handles a lot of different cases. Specifically:
@@ -436,10 +416,7 @@ pub fn localize_home(path: &str) -> Cow<'_, str> {
 /// assert!(localize_path("/proc/$PID/fd/$FD=/init-err", false).unwrap() == (None, "/init-err".to_owned()));
 /// assert!(localize_path("test=.another/test", true).unwrap() == (None, "/home/antimony/.another/test".to_owned()));
 /// ```
-pub fn localize_path<'a>(
-    file: &'a str,
-    home: bool,
-) -> Result<(Option<Cow<'a, str>>, String), user::Error> {
+pub fn localize_path<'a>(file: &'a str, home: bool) -> Result<(Option<Cow<'a, str>>, String), user::Error> {
     let norm = |path: &'a str| -> Cow<'a, str> {
         let mut resolved = resolve(Cow::Borrowed(path));
         if home

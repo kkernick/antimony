@@ -1,52 +1,54 @@
 //! The bulk of the SECCOMP Logic.
 #![allow(clippy::absolute_paths)]
 
-use crate::shared::{
-    Map, Set, ThreadMap, atomic_write, create_parent,
-    env::CACHE_DIR,
-    profile::seccomp::{Policy, Seccomp},
-    sortvec::SortVec,
-    store::{CACHE_STORE, Object, USER_STORE},
-};
-use anyhow::Result;
-use inotify::{Inotify, WatchMask};
-use log::{error, warn};
-use nix::{
-    errno::Errno,
-    libc::EPERM,
-    poll::{PollFd, PollFlags, PollTimeout, poll},
-    sys::socket::{self, ControlMessage, ControlMessageOwned, MsgFlags, recvmsg},
-    unistd::{read, write},
-};
-use parking_lot::ReentrantMutex;
-use seccomp::{
-    self,
-    action::Action,
-    attribute::Attribute,
-    compare::{self, ArgCmp, Compare},
-    filter::Filter,
-    syscall::Syscall,
-};
-use spawn::Spawner;
-use std::{
-    borrow::Cow,
-    fs::File,
-    hash::{DefaultHasher, Hash, Hasher},
-    io::{self, IoSlice, IoSliceMut},
-    os::{
-        fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd},
-        unix::net::{UnixListener, UnixStream},
+use {
+    crate::shared::{
+        Map, Set, ThreadMap, atomic_write, create_parent,
+        env::CACHE_DIR,
+        profile::seccomp::{Policy, Seccomp},
+        sortvec::SortVec,
+        store::{CACHE_STORE, Object, USER_STORE},
     },
-    path::{Path, PathBuf},
-    sync::{
-        Arc, LazyLock,
-        atomic::{AtomicBool, Ordering},
+    anyhow::Result,
+    inotify::{Inotify, WatchMask},
+    log::{error, warn},
+    nix::{
+        errno::Errno,
+        libc::EPERM,
+        poll::{PollFd, PollFlags, PollTimeout, poll},
+        sys::socket::{self, ControlMessage, ControlMessageOwned, MsgFlags, recvmsg},
+        unistd::{read, write},
     },
-    thread::sleep,
-    time::Duration,
+    parking_lot::ReentrantMutex,
+    seccomp::{
+        self,
+        action::Action,
+        attribute::Attribute,
+        compare::{self, ArgCmp, Compare},
+        filter::Filter,
+        syscall::Syscall,
+    },
+    spawn::Spawner,
+    std::{
+        borrow::Cow,
+        fs::File,
+        hash::{DefaultHasher, Hash, Hasher},
+        io::{self, IoSlice, IoSliceMut},
+        os::{
+            fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd},
+            unix::net::{UnixListener, UnixStream},
+        },
+        path::{Path, PathBuf},
+        sync::{
+            Arc, LazyLock,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread::sleep,
+        time::Duration,
+    },
+    temp::Temp,
+    user::as_effective,
 };
-use temp::Temp;
-use user::as_effective;
 
 /// A profile's SECCOMP policy
 #[derive(bitcode::Encode, bitcode::Decode, Default, Debug)]
@@ -65,13 +67,10 @@ impl SeccompPolicy {
     /// Load a profile's policy from the store, defaulting to empty.
     #[must_use]
     pub fn load(name: &str) -> Self {
-        USER_STORE
-            .borrow()
-            .bytes(name, Object::Seccomp)
-            .map_or_else(
-                |_| Self::default(),
-                |bytes| bitcode::decode(bytes.as_slice()).unwrap_or_default(),
-            )
+        USER_STORE.borrow().bytes(name, Object::Seccomp).map_or_else(
+            |_| Self::default(),
+            |bytes| bitcode::decode(bytes.as_slice()).unwrap_or_default(),
+        )
     }
 
     /// Persist this policy to the store.
@@ -103,12 +102,8 @@ pub fn get_num(name: &str) -> Result<i32, seccomp::syscall::Error> {
     // Insert if missing
     CACHE.get(name).map_or_else(
         || {
-            Syscall::from_name(name).map(|syscall| {
-                *CACHE
-                    .entry(name.to_owned())
-                    .or_insert(syscall.get_number())
-                    .value()
-            })
+            Syscall::from_name(name)
+                .map(|syscall| *CACHE.entry(name.to_owned()).or_insert(syscall.get_number()).value())
         },
         |pair| Ok(*pair.value()),
     )
@@ -185,12 +180,7 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
                 break;
             }
 
-            let len = u32::from_le_bytes([
-                buf[offset],
-                buf[offset + 1],
-                buf[offset + 2],
-                buf[offset + 3],
-            ]) as usize;
+            let len = u32::from_le_bytes([buf[offset], buf[offset + 1], buf[offset + 2], buf[offset + 3]]) as usize;
 
             if len > MAX_PACKET {
                 error!("Oversized frame ({len} bytes)");
@@ -207,13 +197,12 @@ pub fn packet_reader(r: OwnedFd, term: Arc<AtomicBool>) -> Arc<AtomicBool> {
                 Ok(pkt) => {
                     let policy = policies.entry(pkt.profile.clone()).or_default();
                     match pkt.call {
-                        None => {
+                        None =>
                             if pkt.allow {
                                 policy.allow_urls.insert(pkt.path);
                             } else {
                                 policy.deny_urls.insert(pkt.path);
-                            }
-                        }
+                            },
                         Some(call) => {
                             policy.binaries.entry(pkt.path).or_default().insert(call);
                         }
@@ -354,8 +343,7 @@ impl seccomp::notify::Notifier for Notifier {
         let fds = [fd.into_raw_fd()];
         let msgs = [ControlMessage::ScmRights(&fds)];
 
-        socket::sendmsg::<()>(raw_fd, &io, &msgs, MsgFlags::empty(), None)
-            .expect("Failed to send the FD");
+        socket::sendmsg::<()>(raw_fd, &io, &msgs, MsgFlags::empty(), None).expect("Failed to send the FD");
     }
 }
 
@@ -436,11 +424,7 @@ const REAPER_CALLS: [&str; 49] = [
 
 /// Get all syscalls for the profile.
 #[must_use]
-pub fn get_calls(
-    name: &str,
-    p_binaries: &Option<SortVec<String>>,
-    network: Option<Policy>,
-) -> PolicyPair {
+pub fn get_calls(name: &str, p_binaries: &Option<SortVec<String>>, network: Option<Policy>) -> PolicyPair {
     let mut syscalls = SortVec::default();
     let mut policy = SeccompPolicy::load(name);
 
@@ -497,22 +481,21 @@ pub fn new(
 ) -> Result<Option<(Filter, Option<OwnedFd>, bool)>> {
     let seccomp = seccomp.get_or_insert_default();
     let allowed = seccomp.allowed.get_or_insert_default();
-    let name = config.as_ref().map_or(Cow::Borrowed(name), |config| {
-        Cow::Owned(format!("{name}-{config}"))
-    });
+    let name = config
+        .as_ref()
+        .map_or(Cow::Borrowed(name), |config| Cow::Owned(format!("{name}-{config}")));
 
-    let (mut syscalls, extras) =
-        if let Ok(bytes) = CACHE_STORE.borrow().bytes(&name, Object::Seccomp) {
-            bitcode::decode(&bytes)?
-        } else {
-            let (syscalls, bwrap) = get_calls(&name, binaries, network);
-            CACHE_STORE.borrow().dump(
-                &name,
-                Object::Seccomp,
-                &bitcode::encode(&(syscalls.clone(), bwrap.clone())),
-            )?;
-            (syscalls, bwrap)
-        };
+    let (mut syscalls, extras) = if let Ok(bytes) = CACHE_STORE.borrow().bytes(&name, Object::Seccomp) {
+        bitcode::decode(&bytes)?
+    } else {
+        let (syscalls, bwrap) = get_calls(&name, binaries, network);
+        CACHE_STORE.borrow().dump(
+            &name,
+            Object::Seccomp,
+            &bitcode::encode(&(syscalls.clone(), bwrap.clone())),
+        )?;
+        (syscalls, bwrap)
+    };
 
     let filter = match seccomp.policy.unwrap_or(Policy::Disabled) {
         Policy::Disabled if network.is_some() => Some(Filter::new(Action::Allow)?),
@@ -526,10 +509,7 @@ pub fn new(
         let allow = matches!(seccomp.policy, Some(Policy::Disabled) | None);
 
         if notify || network.is_some() {
-            filter.set_notifier(Notifier::new(
-                instance.full().join("monitor"),
-                name.to_string(),
-            ));
+            filter.set_notifier(Notifier::new(instance.full().join("monitor"), name.to_string()));
         }
 
         filter.set_attribute(Attribute::ThreadSync(true))?;
@@ -647,12 +627,8 @@ pub fn merge(policy: SeccompPolicy, name: &str) -> SeccompPolicy {
 }
 
 /// Pre-computed comparison operators as strings
-static COMPARE_OPS: LazyLock<Vec<(Compare, String)>> = LazyLock::new(|| {
-    compare::COMPARES
-        .iter()
-        .map(|op| (*op, op.to_string()))
-        .collect()
-});
+static COMPARE_OPS: LazyLock<Vec<(Compare, String)>> =
+    LazyLock::new(|| compare::COMPARES.iter().map(|op| (*op, op.to_string())).collect());
 
 pub fn from_string(string: &str, filter: &mut Filter, action: Action) -> Result<()> {
     // Try and split the string, and move past the syscall

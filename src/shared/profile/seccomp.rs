@@ -1,10 +1,11 @@
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use serde::{Deserialize, Serialize};
-
-use crate::{
-    cli,
-    shared::{extend_sortvec, sortvec::SortVec},
+use {
+    crate::{
+        cli,
+        shared::{extend_sortvec, sortvec::SortVec},
+    },
+    bitcode::{Decode, Encode},
+    clap::ValueEnum,
+    serde::{Deserialize, Serialize},
 };
 
 /// SECCOMP definition
@@ -54,20 +55,7 @@ impl Seccomp {
 }
 
 /// The SECCOMP Policy for the Profile
-#[derive(
-    Hash,
-    Deserialize,
-    Serialize,
-    PartialEq,
-    Eq,
-    Copy,
-    Clone,
-    ValueEnum,
-    Default,
-    Debug,
-    Decode,
-    Encode,
-)]
+#[derive(Hash, Deserialize, Serialize, PartialEq, Eq, Copy, Clone, ValueEnum, Default, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub enum Policy {
     /// Disable the first-layer SECCOMP filter

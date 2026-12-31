@@ -1,9 +1,11 @@
-use crate::shared::{
-    Map, SortVec,
-    profile::{Profile, files, home, hooks, ipc, lib::Libraries, ns::Namespaces, seccomp},
+use {
+    crate::shared::{
+        Map, SortVec,
+        profile::{Profile, files, home, hooks, ipc, lib::Libraries, ns::Namespaces, seccomp},
+    },
+    bitcode::{Decode, Encode},
+    serde::{Deserialize, Serialize},
 };
-use bitcode::{Decode, Encode};
-use serde::{Deserialize, Serialize};
 
 /// A specialized profile for configurations.
 #[derive(Deserialize, Serialize, Default, PartialEq, Eq, Clone, Debug, Decode, Encode)]
@@ -39,6 +41,7 @@ impl Configuration {
     #[must_use]
     pub fn to_profile(self) -> Profile {
         Profile {
+            name: String::default(),
             path: self.path,
             notes: self.notes,
             dir: self.dir,

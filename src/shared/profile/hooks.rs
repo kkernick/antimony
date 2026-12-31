@@ -1,17 +1,19 @@
 #![allow(clippy::missing_errors_doc)]
 
-use crate::{
-    fab::resolve,
-    shared::{extend_option, which::AntimonyWhich},
+use {
+    crate::{
+        fab::resolve,
+        shared::{extend_option, which::AntimonyWhich},
+    },
+    bitcode::{Decode, Encode},
+    log::Level,
+    nix::{errno, unistd::pipe},
+    serde::{Deserialize, Serialize},
+    spawn::{HandleError, SpawnError, Spawner, StreamMode},
+    std::borrow::Cow,
+    thiserror::Error,
+    user::Mode,
 };
-use bitcode::{Decode, Encode};
-use log::Level;
-use nix::{errno, unistd::pipe};
-use serde::{Deserialize, Serialize};
-use spawn::{HandleError, SpawnError, Spawner, StreamMode};
-use std::borrow::Cow;
-use thiserror::Error;
-use user::Mode;
 
 /// An error for hooks.
 #[derive(Debug, Error)]
@@ -157,12 +159,8 @@ impl Hook {
         let handle = match self.t {
             Type::Shell | Type::Program => {
                 let handle = match self.t {
-                    Type::Shell => {
-                        Spawner::which::<AntimonyWhich>("bash")?.args(["-c", self.content.as_str()])
-                    }
-                    Type::Program => {
-                        Spawner::which::<AntimonyWhich>(resolve(Cow::Borrowed(&self.content)))?
-                    }
+                    Type::Shell => Spawner::which::<AntimonyWhich>("bash")?.args(["-c", self.content.as_str()]),
+                    Type::Program => Spawner::which::<AntimonyWhich>(resolve(Cow::Borrowed(&self.content)))?,
                     Type::Profile => unreachable!(),
                 }
                 .mode(Mode::Real)

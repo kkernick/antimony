@@ -1,19 +1,21 @@
 //! Environment Variables Antimony needs defined.
 
-use crate::shared::{create_path, which};
-use log::{info, warn};
-use nix::{
-    libc::getpwuid,
-    unistd::{AccessFlags, access},
+use {
+    crate::shared::{create_path, which},
+    log::{info, warn},
+    nix::{
+        libc::getpwuid,
+        unistd::{AccessFlags, access},
+    },
+    std::{
+        env,
+        ffi::CStr,
+        path::{Path, PathBuf},
+        sync::LazyLock,
+    },
+    user::{SETUID, USER, as_effective},
+    which::which,
 };
-use std::{
-    env,
-    ffi::CStr,
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
-use user::{SETUID, USER, as_effective};
-use which::which;
 
 /// Antimony's home folder is where configuration/caches are stored
 pub static AT_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
@@ -72,8 +74,7 @@ pub static HOME_PATH: LazyLock<PathBuf> = LazyLock::new(|| PathBuf::from(HOME.as
 
 /// The runtime directory, as a String.
 pub static RUNTIME_STR: LazyLock<String> = LazyLock::new(|| {
-    let runtime =
-        env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", user::USER.real));
+    let runtime = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", user::USER.real));
 
     if Path::new(&runtime).exists() {
         runtime
@@ -99,19 +100,16 @@ pub static USER_NAME: LazyLock<String> = LazyLock::new(|| unsafe {
 });
 
 /// The user's data directory is where desktop files are stored, and the home folder is located
-pub static DATA_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-    env::var("XDG_DATA_HOME").map_or_else(|_| HOME_PATH.join(".local").join("share"), PathBuf::from)
-});
+pub static DATA_HOME: LazyLock<PathBuf> =
+    LazyLock::new(|| env::var("XDG_DATA_HOME").map_or_else(|_| HOME_PATH.join(".local").join("share"), PathBuf::from));
 
 /// The user's config directory.
-pub static CONFIG_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-    env::var("XDG_CONFIG_HOME").map_or_else(|_| HOME_PATH.join(".config"), PathBuf::from)
-});
+pub static CONFIG_HOME: LazyLock<PathBuf> =
+    LazyLock::new(|| env::var("XDG_CONFIG_HOME").map_or_else(|_| HOME_PATH.join(".config"), PathBuf::from));
 
 /// The user's cache directory..
-pub static CACHE_HOME: LazyLock<PathBuf> = LazyLock::new(|| {
-    env::var("XDG_CACHE_HOME").map_or_else(|_| HOME_PATH.join(".cache"), PathBuf::from)
-});
+pub static CACHE_HOME: LazyLock<PathBuf> =
+    LazyLock::new(|| env::var("XDG_CACHE_HOME").map_or_else(|_| HOME_PATH.join(".cache"), PathBuf::from));
 
 /// The text editor to use when editing files.
 pub static EDITOR: LazyLock<String> = LazyLock::new(|| {
@@ -134,6 +132,5 @@ pub static EDITOR: LazyLock<String> = LazyLock::new(|| {
 });
 
 pub static SESSION_BUS: LazyLock<String> = LazyLock::new(|| {
-    env::var("DBUS_SESSION_BUS_ADDRESS")
-        .unwrap_or_else(|_| format!("unix:path=/run/user/{}/bus", user::USER.real))
+    env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_else(|_| format!("unix:path=/run/user/{}/bus", user::USER.real))
 });

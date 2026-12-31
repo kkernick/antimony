@@ -8,48 +8,48 @@ mod ipc;
 mod post;
 mod seccomp;
 
-use crate::{
-    fab::{POOL, lib::ROOTS},
-    shared::{
-        Map, create_path,
-        env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
-        find::{DirType, recursive_crawl},
-        landlock::{LandlockPolicy, RW},
-        mounted,
-        profile::{
-            Profile,
-            ipc::Portal::{Documents, FileChooser},
+use {
+    crate::{
+        fab::{POOL, lib::ROOTS},
+        shared::{
+            Map, create_path,
+            env::{CACHE_DIR, RUNTIME_DIR, RUNTIME_STR, SESSION_BUS},
+            find::{DirType, recursive_crawl},
+            landlock::{LandlockPolicy, RW},
+            mounted,
+            profile::{
+                Profile,
+                ipc::Portal::{Documents, FileChooser},
+            },
+            remove_directory,
+            store::mem,
+            utility,
         },
-        remove_directory,
-        store::mem,
-        utility,
+        timer,
     },
-    timer,
+    anyhow::{Result, bail},
+    heck::ToTitleCase,
+    inotify::{Inotify, WatchDescriptor, WatchMask},
+    landlock::ruleset::{Filesystem, Flag},
+    log::{info, warn},
+    rayon::prelude::*,
+    spawn::{S, Spawner, StreamMode},
+    std::{
+        fs,
+        os::fd::OwnedFd,
+        path::{Path, PathBuf},
+        sync::{Arc, atomic::AtomicBool},
+        thread::JoinHandle,
+    },
+    temp::Temp,
+    user::{Mode, as_effective},
 };
-use anyhow::{Result, bail};
-use heck::ToTitleCase;
-use inotify::{Inotify, WatchDescriptor, WatchMask};
-use landlock::ruleset::{Filesystem, Flag};
-use log::{info, warn};
-use rayon::prelude::*;
-use spawn::{Spawner, StreamMode};
-use std::{
-    borrow::Cow,
-    fs,
-    os::fd::OwnedFd,
-    path::{Path, PathBuf},
-    sync::{Arc, atomic::AtomicBool},
-    thread::JoinHandle,
-};
-use temp::Temp;
-use user::{Mode, as_effective};
 
 /// The information passed to the various setup functions.
 struct Args<'a> {
     pub profile: Profile,
     pub config: Option<String>,
     pub id: String,
-    pub name: Cow<'a, str>,
     pub handle: Spawner,
     pub inotify: Inotify,
     pub watches: Map<WatchDescriptor, &'static str>,
@@ -71,7 +71,6 @@ struct Args<'a> {
 
 /// The information passed back to `run`.
 pub struct Info {
-    pub name: String,
     pub handle: Spawner,
     pub post: Vec<String>,
     pub profile: Profile,
@@ -84,23 +83,26 @@ pub struct Info {
     pub inotify: Inotify,
 }
 
+pub fn setup(name: &str, args: &mut super::cli::run::Args, flush_defer: bool) -> Result<Info> {
+    let config = args.config.take();
+    let (profile, hash) = timer!(
+        "::load",
+        Profile::new(name, args.profile.take(), &config, Some(args), false)?
+    );
+    setup_with(profile, &hash, args, flush_defer)
+}
+
 /// The main function within antimony. It takes a name, and spits out a sandbox ready to run.
 #[allow(clippy::too_many_lines)]
-pub fn setup<'a>(
-    name: Cow<'a, str>,
-    args: &'a mut super::cli::run::Args,
+pub fn setup_with(
+    mut profile: Profile,
+    hash: &str,
+    args: &mut super::cli::run::Args,
     flush_defer: bool,
 ) -> Result<Info> {
     let config = args.config.take();
-    let (mut profile, hash) = timer!(
-        "::load",
-        Profile::new(&name, args.profile.take(), &config, Some(args), false)?
-    );
-
-    let prefix = name
-        .char_indices()
-        .nth(8)
-        .map_or(&name[..], |(i, _)| &name[..i]);
+    let name = &profile.name;
+    let prefix = name.char_indices().nth(8).map_or(&name[..], |(i, _)| &name[..i]);
     let name_hash = format!("{prefix}-{hash}");
     let mut sys_dir = CACHE_DIR.join("run").join(&name_hash);
     let mut instances = RUNTIME_DIR.join("antimony").join(&name_hash);
@@ -141,8 +143,7 @@ pub fn setup<'a>(
                 anyhow::Ok(())
             })?;
 
-            let mut crawled =
-                POOL.install(|| recursive_crawl(&sys_dir.to_string_lossy(), Some(2)))?;
+            let mut crawled = POOL.install(|| recursive_crawl(&sys_dir.to_string_lossy(), Some(2)))?;
             if let Some(files) = crawled.remove(&DirType::File) {
                 as_effective!(
                     files
@@ -164,19 +165,16 @@ pub fn setup<'a>(
     if args.refresh && sys_dir.exists() {
         // If it's not busy, just remove the directory outright.
         if !busy(&instances) {
-            info!(
-                "No running instances in {}. Safe to refresh.",
-                instances.display()
-            );
+            info!("No running instances in {}. Safe to refresh.", instances.display());
             as_effective!(fs::remove_dir_all(&sys_dir))?;
         } else if sys_dir == refresh_sof {
             if notify::can_notify() {
                 #[rustfmt::skip]
-                let action = Spawner::abs(utility("notify"))
-                    .mode(user::Mode::Real)
+                let action = S::a(utility("notify"))
+                    .m(user::Mode::Real)
                     .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
-                    .output(StreamMode::Pipe)
-                    .args([
+                    .o(StreamMode::Pipe)
+                    .ags([
                         "--title", &format!("Already Refreshed: {}", name.to_title_case()),
                         "--body", "An existing deferred refresh has already been run on this profile, \
                                    and both the original instance and deferred instance still have an active instance running. \
@@ -184,10 +182,7 @@ pub fn setup<'a>(
                         "--action", "Override",
                         "--action", "Abort",
                     ])
-                    .spawn()?
-                    .output_all()?;
-
-                let action = action.trim();
+                    .sot()?;
                 if action == "Override" {
                     as_effective!(fs::remove_dir_all(&sys_dir))?;
                     sys_dir = refresh_sof;
@@ -248,7 +243,7 @@ pub fn setup<'a>(
             "--setenv", "USER", "antimony",
             "--setenv", "HOME", "/home/antimony",
             "--setenv", "PATH", "/usr/bin",
-            "--setenv", "DESKTOP_FILE_ID", &profile.id(&name),
+            "--setenv", "DESKTOP_FILE_ID", &profile.id(),
             "--setenv", "XDG_RUNTIME_DIR", RUNTIME_STR.as_str(),
         ]);
     }
@@ -271,10 +266,7 @@ pub fn setup<'a>(
 
             policy.update(
                 "/dev",
-                Filesystem::ReadDir
-                    | Filesystem::ReadFile
-                    | Filesystem::Ioctl
-                    | Filesystem::WriteFile,
+                Filesystem::ReadDir | Filesystem::ReadFile | Filesystem::Ioctl | Filesystem::WriteFile,
             );
             policy.update("/tmp", *RW);
             (Some(policy), false)
@@ -297,22 +289,17 @@ pub fn setup<'a>(
 
     let inotify = Inotify::init()?;
     let mut watches = Map::default();
-    let id = profile.id(&name);
+    let id = profile.id();
 
     if !args.dry
         && let Some(ipc) = &profile.ipc
         && let Some(dbus) = &ipc.dbus
         && let Some(portals) = &dbus.portals
-        && [FileChooser, Documents]
-            .iter()
-            .any(|portal| portals.contains(portal))
+        && [FileChooser, Documents].iter().any(|portal| portals.contains(portal))
         && let mountinfo = fs::File::open("/proc/self/mountinfo")?
         && !mounted(&mountinfo, &format!("{}/doc", RUNTIME_DIR.display()))?
     {
-        watches.insert(
-            inotify.watches().add(instance.full(), WatchMask::CREATE)?,
-            "documents",
-        );
+        watches.insert(inotify.watches().add(instance.full(), WatchMask::CREATE)?, "documents");
 
         handle.associate(
             Spawner::abs(utility("ping"))
@@ -329,7 +316,6 @@ pub fn setup<'a>(
         profile,
         config,
         id,
-        name: name.clone(),
         handle,
         inotify,
         watches,
@@ -361,7 +347,6 @@ pub fn setup<'a>(
     let post = timer!("::post", post::setup(&mut a))?;
 
     Ok(Info {
-        name: name.into_owned(),
         handle: a.handle,
         post,
         monitor: a.monitor,

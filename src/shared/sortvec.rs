@@ -1,13 +1,16 @@
-use crate::timer;
-use bitcode::__private::{Decoder, View};
-use bitcode::{Decode, Encode};
-use rayon::{
-    iter::{FromParallelIterator, IntoParallelIterator, ParallelExtend, ParallelIterator},
-    slice::ParallelSliceMut,
+use {
+    crate::timer,
+    bitcode::{
+        __private::{Decoder, View},
+        Decode, Encode,
+    },
+    rayon::{
+        iter::{FromParallelIterator, IntoParallelIterator, ParallelExtend, ParallelIterator},
+        slice::ParallelSliceMut,
+    },
+    serde::{Deserialize, Serialize},
+    std::{borrow::Borrow, mem, ops::Deref, slice, vec},
 };
-use serde::{Deserialize, Serialize};
-use std::mem;
-use std::{borrow::Borrow, ops::Deref, slice, vec};
 
 /// An collection of sorted, deduplication items.
 ///
@@ -23,9 +26,7 @@ pub struct SortVec<T: Ord>(Vec<T>);
 impl<T: Ord> SortVec<T> {
     #[must_use]
     #[inline]
-    pub fn new() -> Self {
-        Self(Vec::default())
-    }
+    pub fn new() -> Self { Self(Vec::default()) }
 
     #[must_use]
     #[inline]
@@ -63,9 +64,7 @@ impl<T: Ord> SortVec<T> {
     {
         timer!(
             "::SortVec::contains",
-            self.0
-                .binary_search_by(|probe| probe.borrow().cmp(x))
-                .is_ok()
+            self.0.binary_search_by(|probe| probe.borrow().cmp(x)).is_ok()
         )
     }
 
@@ -82,15 +81,11 @@ impl<T: Ord> SortVec<T> {
     }
 
     #[inline]
-    pub fn iter(&self) -> slice::Iter<'_, T> {
-        self.0.iter()
-    }
+    pub fn iter(&self) -> slice::Iter<'_, T> { self.0.iter() }
 
     #[inline]
     #[must_use]
-    pub const fn as_slice(&self) -> &[T] {
-        self.0.as_slice()
-    }
+    pub const fn as_slice(&self) -> &[T] { self.0.as_slice() }
 
     /// Merge two `SortVec`'s together.
     #[rustfmt::skip]
@@ -121,11 +116,7 @@ impl<T: Ord> SortVec<T> {
         out
     }
 
-    #[allow(
-        clippy::unwrap_used,
-        clippy::missing_panics_doc,
-        reason = "We guard against empty"
-    )]
+    #[allow(clippy::unwrap_used, clippy::missing_panics_doc, reason = "We guard against empty")]
     pub fn merge(&mut self, other: Self) {
         timer!("::SortVec_merge", {
             if other.0.is_empty() {
@@ -155,9 +146,8 @@ impl<T: Ord> SortVec<T> {
 }
 impl<T: Ord> Deref for SortVec<T> {
     type Target = [T];
-    fn deref(&self) -> &[T] {
-        &self.0
-    }
+
+    fn deref(&self) -> &[T] { &self.0 }
 }
 impl<T: Ord> FromIterator<T> for SortVec<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
@@ -168,39 +158,33 @@ impl<T: Ord> FromIterator<T> for SortVec<T> {
     }
 }
 impl<T: Ord> IntoIterator for SortVec<T> {
-    type Item = T;
     type IntoIter = vec::IntoIter<T>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
+    type Item = T;
+
+    fn into_iter(self) -> Self::IntoIter { self.0.into_iter() }
 }
 impl<'a, T: Ord> IntoIterator for &'a SortVec<T> {
-    type Item = &'a T;
     type IntoIter = slice::Iter<'a, T>;
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
-    }
+    type Item = &'a T;
+
+    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
 }
 impl<T: Ord> From<Vec<T>> for SortVec<T> {
-    fn from(value: Vec<T>) -> Self {
-        Self::from(value)
-    }
+    fn from(value: Vec<T>) -> Self { Self::from(value) }
 }
 #[allow(clippy::absolute_paths)]
 impl<T: Ord + Send> IntoParallelIterator for SortVec<T> {
     type Item = T;
     type Iter = rayon::vec::IntoIter<T>;
-    fn into_par_iter(self) -> Self::Iter {
-        self.0.into_par_iter()
-    }
+
+    fn into_par_iter(self) -> Self::Iter { self.0.into_par_iter() }
 }
 #[allow(clippy::absolute_paths)]
 impl<'a, T: Ord + Sync> IntoParallelIterator for &'a SortVec<T> {
     type Item = &'a T;
     type Iter = rayon::slice::Iter<'a, T>;
-    fn into_par_iter(self) -> Self::Iter {
-        self.0.into_par_iter()
-    }
+
+    fn into_par_iter(self) -> Self::Iter { self.0.into_par_iter() }
 }
 impl<T: Ord + Send> ParallelExtend<T> for SortVec<T> {
     fn par_extend<I>(&mut self, par_iter: I)

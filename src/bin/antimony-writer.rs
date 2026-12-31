@@ -1,17 +1,19 @@
 //! A privilege helper for Antimony that can write hardlinks to the SOF with
 //! Protected Hardlinks enforced by the system.
 
-use antimony::fab::lib::add_sof;
-use anyhow::{Result, anyhow, bail};
-use nix::unistd::Uid;
-use rayon::prelude::*;
-use std::{
-    collections::VecDeque,
-    env,
-    fs::metadata,
-    os::unix::fs::MetadataExt,
-    path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+use {
+    antimony::fab::lib::add_sof,
+    anyhow::{Result, anyhow, bail},
+    nix::unistd::Uid,
+    rayon::prelude::*,
+    std::{
+        collections::VecDeque,
+        env,
+        fs::metadata,
+        os::unix::fs::MetadataExt,
+        path::PathBuf,
+        sync::atomic::{AtomicBool, Ordering},
+    },
 };
 
 fn main() -> Result<()> {
@@ -47,8 +49,6 @@ fn main() -> Result<()> {
         }
         Ok(())
     } else {
-        Err(anyhow!(
-            "Usage: antimony-writer [SOF] [Cache] [libraries...]"
-        ))
+        Err(anyhow!("Usage: antimony-writer [SOF] [Cache] [libraries...]"))
     }
 }

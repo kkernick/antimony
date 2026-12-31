@@ -1,11 +1,16 @@
 //! Build antimony.
 //! This is just a cargo wrapper that uses predefined values.
 
-use antimony::shared::{env::HOME_PATH, which::AntimonyWhich};
-use anyhow::{Result, bail};
-use clap::Parser;
-use spawn::{Spawner, StreamMode};
-use std::{env, fs};
+use {
+    antimony::shared::{env::HOME_PATH, which::AntimonyWhich},
+    anyhow::{Result, bail},
+    clap::Parser,
+    spawn::{
+        S, Spawner,
+        StreamMode::{self, Discard, Pipe},
+    },
+    std::{env, fs},
+};
 
 #[derive(Parser)]
 #[command(
@@ -40,13 +45,11 @@ fn main() -> Result<()> {
 
     let passthrough = cli.passthrough.unwrap_or_default();
 
-    let root = Spawner::which::<AntimonyWhich>("git")?
-        .args(["rev-parse", "--show-toplevel"])
-        .output(StreamMode::Pipe)
-        .error(StreamMode::Discard)
-        .spawn()?
-        .output_all()?;
-    let root = root.trim_suffix('\n');
+    let root = S::n("git")?
+        .ags(["rev-parse", "--show-toplevel"])
+        .o(Pipe)
+        .e(Discard)
+        .sot()?;
 
     let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| format!("{root}/target"));
 
@@ -65,7 +68,7 @@ fn main() -> Result<()> {
     let target = "x86_64-unknown-linux-gnu";
     if cli.recipe == "pgo" {
         eprintln!("Compiling instrumented binary");
-        let mut handle = Spawner::which::<AntimonyWhich>("cargo")?
+        let mut handle = Spawner::new("cargo")?
             .env("RUSTFLAGS", rust_flags.join(" "))
             .new_privileges(true)
             .preserve_env(true)
@@ -144,15 +147,7 @@ fn main() -> Result<()> {
             .error(StreamMode::Pipe)
             .output(StreamMode::Log(log::Level::Info))
             .args(cargo_flags)
-            .args([
-                "pgo",
-                "optimize",
-                "build",
-                "--",
-                "--target",
-                target,
-                "--workspace",
-            ])
+            .args(["pgo", "optimize", "build", "--", "--target", target, "--workspace"])
             .args(post_flags)
             .args(&passthrough)
             .spawn()?;

@@ -1,12 +1,14 @@
 //! Landlock policy format
 
-use crate::shared::Map;
-use landlock::{
-    rule,
-    ruleset::{self, Capability, Filesystem, NamespaceType, Permission, Ruleset},
+use {
+    crate::shared::Map,
+    landlock::{
+        rule,
+        ruleset::{self, Capability, Filesystem, NamespaceType, Permission, Ruleset},
+    },
+    serde::{Deserialize, Serialize},
+    std::{io::ErrorKind, ops::BitOrAssign, path::PathBuf, sync::LazyLock},
 };
-use serde::{Deserialize, Serialize};
-use std::{io::ErrorKind, ops::BitOrAssign, path::PathBuf, sync::LazyLock};
 
 pub static WX: LazyLock<Filesystem> = LazyLock::new(|| {
     Filesystem::ReadFile
@@ -121,11 +123,10 @@ impl LandlockPolicy {
             for (path, attr) in paths {
                 if !path.is_empty() {
                     match rule::Path::new(&path) {
-                        Ok(mut rule) => {
+                        Ok(mut rule) =>
                             if rule.allow_mask(attr).is_ok() {
                                 ruleset.add_rule(rule);
-                            }
-                        }
+                            },
                         Err(landlock::Error::Io(e)) if e.kind() == ErrorKind::NotFound => {
                             eprintln!("Cannot create rule for {path}, as it does not exist.");
                         }

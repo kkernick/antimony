@@ -1,31 +1,20 @@
-use crate::{
-    cli,
-    shared::{
-        Map, SortVec, extend_option, extend_sortvec,
-        landlock::{RO, RW, RX, WX},
+use {
+    crate::{
+        cli,
+        shared::{
+            Map, SortVec, extend_option, extend_sortvec,
+            landlock::{RO, RW, RX, WX},
+        },
     },
+    bitcode::{Decode, Encode},
+    clap::ValueEnum,
+    landlock::ruleset::Filesystem,
+    serde::{Deserialize, Serialize},
+    std::fmt,
 };
-use bitcode::{Decode, Encode};
-use clap::ValueEnum;
-use landlock::ruleset::Filesystem;
-use serde::{Deserialize, Serialize};
-use std::fmt;
 
 /// How a file should be exposed in the sandbox.
-#[derive(
-    Hash,
-    Default,
-    Eq,
-    Deserialize,
-    Serialize,
-    PartialEq,
-    Clone,
-    Copy,
-    ValueEnum,
-    Debug,
-    Decode,
-    Encode,
-)]
+#[derive(Hash, Default, Eq, Deserialize, Serialize, PartialEq, Clone, Copy, ValueEnum, Debug, Decode, Encode)]
 #[serde(deny_unknown_fields)]
 pub enum FileMode {
     /// Only allow reads
@@ -51,20 +40,18 @@ impl FileMode {
     #[must_use]
     pub const fn bind(&self, can_try: bool) -> &'static str {
         match self {
-            Self::ReadWrite => {
+            Self::ReadWrite =>
                 if can_try {
                     "--bind-try"
                 } else {
                     "--bind"
-                }
-            }
-            _ => {
+                },
+            _ =>
                 if can_try {
                     "--ro-bind-try"
                 } else {
                     "--ro-bind"
-                }
-            }
+                },
         }
     }
 
@@ -168,13 +155,12 @@ impl Files {
         let file_map = |lhs: &mut Option<FileMap>, rhs: Option<FileMap>| {
             if let Some(mut rhs) = rhs {
                 match lhs {
-                    Some(lhs) => {
+                    Some(lhs) =>
                         for mode in FILE_MODES {
                             if let Some(map) = rhs.remove(&mode) {
                                 lhs.entry(mode).or_default().merge(map);
                             }
-                        }
-                    }
+                        },
                     None => *lhs = Some(rhs),
                 }
             }
@@ -187,13 +173,12 @@ impl Files {
 
         if let Some(mut direct) = files.direct {
             match &mut self.direct {
-                Some(s_direct) => {
+                Some(s_direct) =>
                     for mode in FILE_MODES {
                         if let Some(map) = direct.remove(&mode) {
                             s_direct.entry(mode).or_default().extend(map);
                         }
-                    }
-                }
+                    },
                 None => self.direct = Some(direct),
             }
         }

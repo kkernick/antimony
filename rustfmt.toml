@@ -1,0 +1,6 @@
+max_width = 120
+fn_single_line = true
+match_arm_blocks = false
+imports_granularity = "One"
+reorder_impl_items = true
+group_imports = "One"

@@ -6,9 +6,7 @@
 //!  2. Due to Antimony being a setuid application, we aren't allowed to communicate
 //!     with the user bus; we *have* to spawn a new real process.
 
-use clap::Parser;
-use notify::Error;
-use std::time::Duration;
+use {clap::Parser, notify::Error, std::time::Duration};
 
 #[derive(Parser)]
 #[command(

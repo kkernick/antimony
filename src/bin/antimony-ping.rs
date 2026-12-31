@@ -1,33 +1,30 @@
 //! Ping the document portal
 
-use antimony::shared::{env::RUNTIME_DIR, mounted};
-use anyhow::bail;
-use clap::Parser;
-use dbus::{
-    Message,
-    blocking::{BlockingSender, LocalConnection},
-    strings::{BusName, Interface, Member},
-};
-use nix::{
-    errno::Errno,
-    poll::{PollFd, PollFlags, poll},
-};
-use spawn::Spawner;
-use std::{
-    fs,
-    io::ErrorKind,
-    os::fd::{AsFd, FromRawFd},
-    path::PathBuf,
-    time::Duration,
+use {
+    antimony::shared::{env::RUNTIME_DIR, mounted},
+    anyhow::bail,
+    clap::Parser,
+    dbus::{
+        Message,
+        blocking::{BlockingSender, LocalConnection},
+        strings::{BusName, Interface, Member},
+    },
+    nix::{
+        errno::Errno,
+        poll::{PollFd, PollFlags, poll},
+    },
+    spawn::S,
+    std::{
+        fs,
+        io::ErrorKind,
+        os::fd::{AsFd, FromRawFd},
+        path::PathBuf,
+        time::Duration,
+    },
 };
 
 #[derive(Parser)]
-#[command(
-    name = "ping",
-    version,
-    about = "Ping the document bus",
-    infer_long_args = true
-)]
+#[command(name = "ping", version, about = "Ping the document bus", infer_long_args = true)]
 pub struct Cli {
     /// The instance path
     #[arg(short, long)]
@@ -54,13 +51,8 @@ fn main() -> anyhow::Result<()> {
         .is_err()
     {
         // Try and use systemd
-        if let Ok(systemd) = Spawner::new("systemctl") {
-            if systemd
-                .args(["--user", "start", "xdg-document-portal.service"])
-                .spawn()?
-                .wait()?
-                != 0
-            {
+        if let Ok(systemd) = S::n("systemctl") {
+            if systemd.ags(["--user", "start", "xdg-document-portal"]).sw()? != 0 {
                 bail!("Failed to start document service!")
             }
         } else {
@@ -92,12 +84,9 @@ fn main() -> anyhow::Result<()> {
 
         // If we waited 100ms unsuccessfully, but systemd exists
         if i > 0
-            && let Ok(systemd) = Spawner::new("systemctl")
+            && let Ok(systemd) = S::n("systemctl")
         {
-            systemd
-                .args(["--user", "restart", "xdg-document-portal.service"])
-                .spawn()?
-                .wait()?;
+            systemd.ags(["--user", "restart", "xdg-document-portal"]).sw()?;
         }
 
         // Wait 100ms

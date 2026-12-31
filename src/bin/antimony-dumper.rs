@@ -9,45 +9,43 @@
 //!
 //! Or whatever instance value you have.
 
-use antimony::{
-    fab::bin::in_bin,
-    shared::{
-        self, ThreadMap, create_path,
-        seccomp::{Notifier, get_num, receive_fd},
-        utility,
-        which::AntimonyWhich,
+use {
+    antimony::{
+        fab::bin::in_bin,
+        shared::{
+            self, ThreadMap, create_path,
+            seccomp::{Notifier, get_num, receive_fd},
+            utility,
+        },
     },
-};
-use anyhow::{Result, anyhow};
-use clap::{Parser, Subcommand, ValueHint};
-use inotify::{Inotify, WatchMask};
-use log::info;
-use nix::{
-    libc::{EPERM, PR_SET_SECCOMP},
-    sys::signal::{Signal::SIGKILL, kill},
-    unistd::Pid,
-};
-use seccomp::{
-    action::Action, attribute::Attribute, filter::Filter, notify::Pair, syscall::Syscall,
-};
-use spawn::Spawner;
-use std::{
-    fs::{self, File},
-    io::{self, Read, Seek},
-    os::{
-        fd::{AsRawFd, OwnedFd},
-        unix::net::UnixListener,
+    anyhow::{Result, anyhow},
+    clap::{Parser, Subcommand, ValueHint},
+    inotify::{Inotify, WatchMask},
+    log::info,
+    nix::{
+        libc::{EPERM, PR_SET_SECCOMP},
+        sys::signal::{Signal::SIGKILL, kill},
+        unistd::Pid,
     },
-    path::{Path, PathBuf},
-    sync::{
-        Arc, LazyLock,
-        atomic::{AtomicBool, Ordering},
+    seccomp::{action::Action, attribute::Attribute, filter::Filter, notify::Pair, syscall::Syscall},
+    spawn::Spawner,
+    std::{
+        fs::{self, File},
+        io::{self, Read, Seek},
+        os::{
+            fd::{AsRawFd, OwnedFd},
+            unix::net::UnixListener,
+        },
+        path::{Path, PathBuf},
+        sync::{
+            Arc, LazyLock,
+            atomic::{AtomicBool, Ordering},
+        },
     },
 };
 
 /// The current process, to allow all syscalls coming from it.
-static SELF: LazyLock<PathBuf> =
-    LazyLock::new(|| fs::read_link("/proc/self/exe").expect("Failed to get self"));
+static SELF: LazyLock<PathBuf> = LazyLock::new(|| fs::read_link("/proc/self/exe").expect("Failed to get self"));
 
 /// The `execve` syscall number
 #[allow(clippy::unwrap_used)]
@@ -146,11 +144,7 @@ pub fn collect_paths(pid: u32, args: &[u64]) -> Result<Vec<String>> {
 
 /// Replace control characters so a traced process cannot inject terminal escape
 /// sequences into the operator's terminal via the paths it causes us to print.
-fn sanitize(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
-        .collect()
-}
+fn sanitize(s: &str) -> String { s.chars().map(|c| if c.is_control() { '?' } else { c }).collect() }
 
 /// Listen on the Kernel FD and find paths.
 ///
@@ -229,10 +223,8 @@ pub fn reader(fd: OwnedFd, filter: Vec<i32>) -> Result<()> {
                     // for both would miss prctl-based filter installation.
                     let seccomp_requested = if call == *PRCTL {
                         args[0] == PR_SET_SECCOMP as u64 && args[1] != 0
-                    } else if call == *SECCOMP {
-                        args[2] != 0
                     } else {
-                        false
+                        call == *SECCOMP && args[2] != 0
                     };
                     if seccomp_requested {
                         resp.flags = 0;
@@ -332,7 +324,7 @@ pub fn runner(args: RunArgs) -> Result<()> {
     }
 
     // Spawn the program under our Notify policy.
-    let mut handle = Spawner::which::<AntimonyWhich>(args.path)?
+    let mut handle = Spawner::new(args.path)?
         .preserve_env(true)
         .output(spawn::StreamMode::Pipe)
         .error(spawn::StreamMode::Pipe)

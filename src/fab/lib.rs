@@ -7,35 +7,37 @@
 //! It relies on LDD to determine ELF dependencies (i.e. .so files), and Find to scour directories. Everything is aggressively cached, and
 //! even more aggressively parallelized.
 
-use crate::{
-    fab::{find_folders, get_libraries, in_lib, localize_home},
-    shared::{
-        StaticHash, ThreadSet,
-        config::CONFIG_FILE,
-        confined_join, create_parent, create_path,
-        env::{AT_HOME, CACHE_DIR, HOME},
-        find::{self, WildcardFilter},
-        sortvec::SortVec,
-        store::{CACHE_STORE, Object},
-        utility,
+use {
+    crate::{
+        fab::{find_folders, get_libraries, in_lib, localize_home},
+        shared::{
+            StaticHash, ThreadSet,
+            config::CONFIG_FILE,
+            confined_join, create_parent, create_path,
+            env::{AT_HOME, CACHE_DIR, HOME},
+            find::{self, WildcardFilter},
+            sortvec::SortVec,
+            store::{CACHE_STORE, Object},
+            utility,
+        },
+        timer,
     },
-    timer,
+    anyhow::{Result, bail},
+    dashmap::iter_set::OwningIter,
+    heck::ToTitleCase,
+    landlock::ruleset::Filesystem,
+    log::{Level, error, warn},
+    rayon::prelude::*,
+    spawn::Spawner,
+    std::{
+        borrow::Cow,
+        fs::{self, File},
+        io::{self, ErrorKind, Read},
+        path::{Path, PathBuf},
+        sync::LazyLock,
+    },
+    user::{Mode, as_effective},
 };
-use anyhow::{Result, bail};
-use dashmap::iter_set::OwningIter;
-use heck::ToTitleCase;
-use landlock::ruleset::Filesystem;
-use log::{Level, error, warn};
-use rayon::prelude::*;
-use spawn::Spawner;
-use std::{
-    borrow::Cow,
-    fs::{self, File},
-    io::{self, ErrorKind, Read},
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
-use user::{Mode, as_effective};
 
 /// Roots to search for files and directories
 pub static ROOTS: LazyLock<ThreadSet<PathBuf>> = LazyLock::new(|| {
@@ -69,19 +71,12 @@ fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
         let h = data
             .windows(magic_new.len())
             .position(|window| window == magic_new)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Modern glibc cache format not found.",
-                )
-            })?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Modern glibc cache format not found."))?;
 
         let size = 20 + 4 + 4 + 5 * 4;
         let libs = data
             .get(h + 20..h + 24)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "Truncated glibc cache header.")
-            })
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Truncated glibc cache header."))
             .map(|count| u32::from_le_bytes(count.try_into().unwrap_or([0; 4])))?;
         let offset = h + size;
         let entry_size = 24;
@@ -91,9 +86,7 @@ fn parse_cache(filepath: &str) -> Result<SortVec<String>> {
             .map(|i| offset + (i as usize * entry_size))
             .filter(|c| c + entry_size <= data.len())
             .filter_map(|c| {
-                let val_idx =
-                    u32::from_le_bytes([data[c + 8], data[c + 9], data[c + 10], data[c + 11]])
-                        as usize;
+                let val_idx = u32::from_le_bytes([data[c + 8], data[c + 9], data[c + 10], data[c + 11]]) as usize;
                 let ptr = offset + val_idx;
                 let tail = data.get(ptr..)?;
                 let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
@@ -147,11 +140,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
     if let Err(e) = fs::hard_link(canon.as_ref(), &sof_path)
         && e.kind() != ErrorKind::AlreadyExists
     {
-        warn!(
-            "Failed to hardlink {} => {}: {e}",
-            canon.display(),
-            sof_path.display()
-        );
+        warn!("Failed to hardlink {} => {}: {e}", canon.display(), sof_path.display());
 
         // If we cannot hard-link directly, then we created a shared source
         // of library copies within the CACHE_DIR, then hard-link from that.
@@ -228,12 +217,7 @@ pub fn mount_roots(sof: Option<&Path>, handle: &Spawner) -> Result<()> {
             if sof.is_none() {
                 handle.args_i(["--ro-bind", &path.display().to_string(), &rstr]);
             } else {
-                handle.args_i([
-                    "--overlay-src",
-                    &path.display().to_string(),
-                    "--tmp-overlay",
-                    &rstr,
-                ]);
+                handle.args_i(["--overlay-src", &path.display().to_string(), "--tmp-overlay", &rstr]);
             }
         }
         Ok(())
@@ -254,10 +238,7 @@ pub fn mount_roots(sof: Option<&Path>, handle: &Spawner) -> Result<()> {
 
 /// Resolve any wildcards in the given set.
 #[inline]
-fn resolve_wildcards(
-    set: SortVec<String>,
-    filter: WildcardFilter,
-) -> OwningIter<String, StaticHash> {
+fn resolve_wildcards(set: SortVec<String>, filter: WildcardFilter) -> OwningIter<String, StaticHash> {
     let mut resolved = ThreadSet::<String>::default();
 
     let (wildcards, flat): (SortVec<_>, SortVec<_>) = timer!(
@@ -305,9 +286,9 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
     ROOTS.iter().for_each(|lib_root| {
         for norm in [
-            Cow::Borrowed(info.name),
-            Cow::Owned(info.name.to_title_case()),
-            Cow::Owned(info.name.to_lowercase()),
+            Cow::Borrowed(&info.profile.name),
+            Cow::Owned(info.profile.name.to_title_case()),
+            Cow::Owned(info.profile.name.to_lowercase()),
         ] {
             let name = format!("{}/{}", lib_root.to_string_lossy(), norm);
             if Path::new(&name).exists() {
@@ -334,7 +315,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
     // Each is sent to the library fabricator, in case they contain anything,
     // and are then mounted directly.
-    for path in find_folders(info.name, info.profile.aliases.take()) {
+    for path in find_folders(&info.profile.name, info.profile.aliases.take()) {
         if no_sof {
             info.handle.args_i(["--ro-bind", &path, &path]);
         } else {
@@ -357,18 +338,15 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
         if let Some(binaries) = &info.profile.binaries {
             timer!("::binaries", {
-                binaries
-                    .par_iter()
-                    .for_each(|binary| match get_libraries(binary) {
-                        Ok(libraries) => {
-                            for lib in libraries {
-                                {
-                                    let _ = files.insert(lib);
-                                }
+                binaries.par_iter().for_each(|binary| match get_libraries(binary) {
+                    Ok(libraries) =>
+                        for lib in libraries {
+                            {
+                                let _ = files.insert(lib);
                             }
-                        }
-                        Err(e) => warn!("Could not get libraries for {binary}: {e}"),
-                    });
+                        },
+                    Err(e) => warn!("Could not get libraries for {binary}: {e}"),
+                });
             });
         }
 
@@ -377,7 +355,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                 && let Some(home) = &info.profile.home
             {
                 timer!("::lib::home", {
-                    let home_dir = home.path(info.name);
+                    let home_dir = home.path(&info.profile.name);
                     if home_dir.exists() {
                         let home_str = home_dir.to_string_lossy();
                         directories.insert(home_str.into_owned());

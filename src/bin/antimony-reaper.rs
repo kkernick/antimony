@@ -1,22 +1,26 @@
 //! Enforces policies; reaps children.
 
-use antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec};
-use anyhow::{Result, bail};
-use clap::{Parser, ValueHint};
-use log::warn;
-use nix::{
-    errno::Errno,
-    libc::EPERM,
-    sys::signal::{Signal, kill},
-    sys::wait::{WaitPidFlag, WaitStatus, waitpid},
-    unistd::Pid,
-};
-use seccomp::{action::Action, filter::Filter};
-use signal_hook::{consts::signal, iterator::Signals};
-use spawn::Spawner;
-use std::{
-    fs,
-    process::{self, exit},
+use {
+    antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec},
+    anyhow::{Result, bail},
+    clap::{Parser, ValueHint},
+    log::warn,
+    nix::{
+        errno::Errno,
+        libc::EPERM,
+        sys::{
+            signal::{Signal, kill},
+            wait::{WaitPidFlag, WaitStatus, waitpid},
+        },
+        unistd::Pid,
+    },
+    seccomp::{action::Action, filter::Filter},
+    signal_hook::{consts::signal, iterator::Signals},
+    spawn::Spawner,
+    std::{
+        fs,
+        process::{self, exit},
+    },
 };
 
 #[derive(Parser)]

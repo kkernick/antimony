@@ -1,24 +1,26 @@
 //! Note the bulk of SECCOMP logic is in shared. This just attaches the Filter to a process.
 
-use crate::{
-    shared::{
-        env::{DATA_HOME, SESSION_BUS},
-        profile::seccomp::{Policy, Seccomp},
-        seccomp,
-        sortvec::SortVec,
-        utility,
+use {
+    crate::{
+        shared::{
+            env::{DATA_HOME, SESSION_BUS},
+            profile::seccomp::{Policy, Seccomp},
+            seccomp,
+            sortvec::SortVec,
+            utility,
+        },
+        timer,
     },
-    timer,
+    anyhow::Result,
+    nix::unistd::pipe,
+    spawn::Spawner,
+    std::{
+        path::Path,
+        sync::{Arc, atomic::AtomicBool},
+        thread::{self, JoinHandle},
+    },
+    temp::Temp,
 };
-use anyhow::Result;
-use nix::unistd::pipe;
-use spawn::Spawner;
-use std::{
-    path::Path,
-    sync::{Arc, atomic::AtomicBool},
-    thread::{self, JoinHandle},
-};
-use temp::Temp;
 
 /// Install a filter onto a handle.
 #[allow(clippy::too_many_arguments, clippy::ref_option)]
@@ -34,11 +36,7 @@ pub fn install_filter(
     monitor_parent: &Spawner,
     lockdown: bool,
     proxy: bool,
-    network: (
-        Option<Policy>,
-        Option<SortVec<String>>,
-        Option<SortVec<String>>,
-    ),
+    network: (Option<Policy>, Option<SortVec<String>>, Option<SortVec<String>>),
     monitor: &mut Option<(JoinHandle<()>, Arc<AtomicBool>)>,
 ) -> Result<()> {
     let policy = seccomp
@@ -79,12 +77,7 @@ pub fn install_filter(
 
             let handle = Spawner::abs(utility("monitor"))
                 .name("monitor")
-                .args([
-                    "--instance",
-                    &instance.full().to_string_lossy(),
-                    "--profile",
-                    profile,
-                ])
+                .args(["--instance", &instance.full().to_string_lossy(), "--profile", profile])
                 .fd_arg("--fd", w)
                 .env_or("XDG_DATA_HOME", DATA_HOME.to_string_lossy())?
                 .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
@@ -93,14 +86,19 @@ pub fn install_filter(
                 .mode(user::Mode::Real);
 
             handle.args_i(["--mode", &format!("{policy}").to_lowercase()]);
+            if let Some(config) = config {
+                handle.args_i(["--config", config.as_str()]);
+            }
             if audit {
                 handle.arg_i("--audit");
             }
 
             if let Some(policy) = network.0 {
                 handle.args_i(["--network", &policy.to_string().to_lowercase()]);
-
-                let policy = seccomp::SeccompPolicy::load(name);
+                let policy_name = config
+                    .as_ref()
+                    .map_or_else(|| name.to_owned(), |config| format!("{name}-{config}"));
+                let policy = seccomp::SeccompPolicy::load(&policy_name);
                 let mut allowed = policy.allow_urls;
                 allowed.merge(network.1.unwrap_or_default());
                 for host in allowed {
@@ -142,19 +140,15 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         if (network.allowed.is_some() || network.denied.is_some()) && network.monitor.is_none() {
             network.monitor = Some(Policy::Enforcing);
         }
-        (
-            network.monitor,
-            network.allowed.take(),
-            network.denied.take(),
-        )
+        (network.monitor, network.allowed.take(), network.denied.take())
     } else {
         (None, None, None)
     };
 
     if !args.run.dry {
         install_filter(
-            &args.name,
-            &args.name,
+            &args.profile.name,
+            &args.profile.name,
             &args.config,
             args.instance,
             &args.sys_dir,

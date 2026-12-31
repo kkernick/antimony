@@ -1,17 +1,19 @@
 //! Import user-profiles
 #![allow(clippy::missing_errors_doc)]
 
-use crate::shared::{
-    feature::Feature,
-    privileged,
-    profile::Profile,
-    seccomp::SeccompPolicy,
-    store::{self, Object},
+use {
+    crate::shared::{
+        feature::Feature,
+        privileged,
+        profile::Profile,
+        seccomp::SeccompPolicy,
+        store::{self, Object},
+    },
+    anyhow::{anyhow, bail},
+    clap::ValueHint,
+    log::warn,
+    std::{fs, path::Path},
 };
-use anyhow::{anyhow, bail};
-use clap::ValueHint;
-use log::warn;
-use std::{fs, path::Path};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -40,9 +42,7 @@ impl Args {
                     let feature: Feature = toml::from_str(&fs::read_to_string(src)?)?;
                     toml::to_string(&feature)?.into_bytes()
                 }
-                Object::Seccomp => bitcode::encode(&bitcode::decode::<SeccompPolicy>(
-                    fs::read(src)?.as_slice(),
-                )?),
+                Object::Seccomp => bitcode::encode(&bitcode::decode::<SeccompPolicy>(fs::read(src)?.as_slice())?),
                 _ => bail!("Unsupported object type"),
             };
 

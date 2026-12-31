@@ -1,12 +1,14 @@
 //! Set up the fabricators.
 
-use crate::{
-    fab::{self, FabInfo},
-    shared::{create_parent, env::USER_NAME},
-    timer,
+use {
+    crate::{
+        fab::{self, FabInfo},
+        shared::{create_parent, env::USER_NAME},
+        timer,
+    },
+    anyhow::Result,
+    user::as_effective,
 };
-use anyhow::Result;
-use user::as_effective;
 
 pub fn setup(args: &mut super::Args) -> Result<()> {
     // The fabricators are cached, but on disk.
@@ -20,7 +22,6 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
     let mut info = FabInfo {
         profile: &mut args.profile,
         handle: &args.handle,
-        name: &args.name,
         instance: args.instance,
         sys_dir: &args.sys_dir,
         policy: &mut args.policy,

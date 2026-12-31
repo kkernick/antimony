@@ -3,14 +3,16 @@
 //! This implementation of `spawn::Which` uses Antimony's caching framework
 //! to resolve frequently called items (Such as ldd)
 
-use crate::shared::cache::{self, CacheStatic};
-use dashmap::DashMap;
-use spawn::WhichError;
-use std::{
-    borrow::Cow,
-    env,
-    path::{Path, PathBuf},
-    sync::LazyLock,
+use {
+    crate::shared::cache::{self, CacheStatic},
+    dashmap::DashMap,
+    spawn::WhichError,
+    std::{
+        borrow::Cow,
+        env,
+        path::{Path, PathBuf},
+        sync::LazyLock,
+    },
 };
 
 /// The User's PATH variable, removing ~/.local/bin to prevent
@@ -28,8 +30,7 @@ pub static PATH: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 static CACHE: CacheStatic<String, Cow<'static, str>> = LazyLock::new(DashMap::default);
 
 /// The underlying cache, storing path -> resolved path lookups.
-static WHICH: LazyLock<cache::Cache<String, Cow<'static, str>>> =
-    LazyLock::new(|| cache::Cache::new(&CACHE));
+static WHICH: LazyLock<cache::Cache<String, Cow<'static, str>>> = LazyLock::new(|| cache::Cache::new(&CACHE));
 
 /// Resolve the provided path in the environment's PATH variable.
 ///
@@ -55,24 +56,16 @@ pub fn which(path: &str) -> Result<&'static str, WhichError> {
         let resolved = if let p = Path::new(path)
             && p.exists()
         {
-            p.canonicalize()
-                .map_err(|_| WhichError::NotFound(path.to_owned()))?
+            p.canonicalize().map_err(|_| WhichError::NotFound(path.to_owned()))?
         } else {
             PATH.iter()
                 .find_map(|root: &PathBuf| {
                     let candidate = root.join(path);
-                    if candidate.exists() {
-                        Some(candidate)
-                    } else {
-                        None
-                    }
+                    if candidate.exists() { Some(candidate) } else { None }
                 })
                 .ok_or_else(|| WhichError::NotFound(path.to_owned()))?
         };
-        Ok(WHICH.insert(
-            path.to_owned(),
-            Cow::Owned(resolved.to_string_lossy().into_owned()),
-        ))
+        Ok(WHICH.insert(path.to_owned(), Cow::Owned(resolved.to_string_lossy().into_owned())))
     }
 }
 

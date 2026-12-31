@@ -1,21 +1,24 @@
 //! Refresh installed profiles.
 #![allow(clippy::missing_errors_doc)]
 
-use crate::{
-    cli::run,
-    shared::{
-        Set,
-        env::{CACHE_DIR, HOME_PATH, RUNTIME_DIR},
-        profile::Profile,
-        remove_directory,
-        store::{self, Object, mem},
+use {
+    crate::{
+        cli::run,
+        setup::setup_with,
+        shared::{
+            Set,
+            env::{CACHE_DIR, HOME_PATH, RUNTIME_DIR},
+            profile::Profile,
+            remove_directory,
+            store::{self, CACHE_STORE, Object, mem},
+        },
     },
+    anyhow::Result,
+    clap::ValueHint,
+    console::{Term, style},
+    std::{fs, io},
+    user::as_effective,
 };
-use anyhow::Result;
-use clap::ValueHint;
-use console::{Term, style};
-use std::{fs, io};
-use user::as_effective;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -31,6 +34,11 @@ pub struct Args {
     /// Delete the entire Cache directory. Will break any instance currently running!
     #[arg(long)]
     pub hard: bool,
+
+    /// Refresh from the Cache Store, rather than integrated profiles.
+    /// Useful for package manager hooks.
+    #[arg(long, conflicts_with = "profile")]
+    pub system: bool,
 
     /// Run arguments
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -64,6 +72,7 @@ impl Args {
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn run(self) -> Result<()> {
         if self.hard {
             as_effective!({
@@ -94,10 +103,7 @@ impl Args {
 
                     for hash in iter.filter_map(Result::ok) {
                         let Ok(dir) = fs::read_dir(hash.path()) else {
-                            log::warn!(
-                                "Skipping unreadable cache directory {}",
-                                hash.path().display()
-                            );
+                            log::warn!("Skipping unreadable cache directory {}", hash.path().display());
                             continue;
                         };
                         let saved: Set<String> = dir
@@ -117,26 +123,18 @@ impl Args {
                     }
                 }
                 Err(e) => {
-                    log::warn!(
-                        "Failed to read runtime directory {}: {e}",
-                        runtime.display()
-                    );
+                    log::warn!("Failed to read runtime directory {}: {e}", runtime.display());
                 }
             }
         }
 
-        // The cache is in-memory for all refresh operations.
-        // When profile-specific, the cache is flushed right after starting the sandbox.
-        // When refreshing everything, the cache is flushed after everything has gone.
-        store::CACHE.lock().replace(false);
-
         // If a single profile exist, refresh it and it alone.
         if let Some(profile) = self.profile {
-            let mut args = self
-                .passthrough
-                .map_or_else(run::Args::default, |passthrough| {
-                    run::Args::from_vec(&profile, passthrough)
-                });
+            store::CACHE.lock().replace(false);
+
+            let mut args = self.passthrough.map_or_else(run::Args::default, |passthrough| {
+                run::Args::from_vec(&profile, passthrough)
+            });
 
             args.refresh = true;
             args.dry = self.dry;
@@ -145,29 +143,69 @@ impl Args {
 
         // If not dry, repopulate the cache.
         } else if !self.dry {
-            let bin = HOME_PATH.join(".local").join("bin");
-            let profiles: Vec<String> = fs::read_dir(bin)?
-                .filter_map(|file| {
-                    if let Ok(file) = file {
-                        let file = file.path();
-                        if let Ok(dest) = fs::read_link(&file)
-                            && dest.ends_with("antimony")
-                            && let Some(name) = file.file_name()
-                        {
-                            let name = name.to_string_lossy();
-                            return Some(name.into_owned());
-                        }
-                    }
-                    None
-                })
-                .collect();
             let terminal = Term::stdout();
+            if self.system {
+                if let Ok(profiles) = CACHE_STORE.borrow().get(Object::Profile) {
+                    store::CACHE.lock().replace(false);
+                    for hash in profiles {
+                        let bytes = CACHE_STORE.borrow().bytes(&hash, Object::Profile)?;
+                        let p: Profile = match bitcode::decode(&bytes) {
+                            Ok(p) => p,
+                            Err(e) => {
+                                log::warn!("Skipping unreadable cache store profile {hash}: {e}");
+                                continue;
+                            }
+                        };
 
-            profiles.into_iter().try_for_each(|name| -> Result<()> {
-                println!("Refreshing {}", style(&name).bold());
-                Self::refresh(&name, None, &terminal)?;
-                Ok(())
-            })?;
+                        // Entries without a name are stale (they predate the name
+                        // field, or were dumped while it was being dropped).
+                        // Refreshing them would resolve the profile as unnamed,
+                        // so skip them rather than crawling with an empty name.
+                        if p.name.is_empty() {
+                            log::warn!(
+                                "Skipping unnamed cache store profile {hash}; run `antimony refresh` to repopulate it"
+                            );
+                            continue;
+                        }
+
+                        println!("Refreshing {} ({})", style(&hash).bold(), p.name);
+                        setup_with(
+                            p,
+                            &hash,
+                            &mut run::Args {
+                                dry: true,
+                                refresh: true,
+                                ..Default::default()
+                            },
+                            true,
+                        )?;
+                    }
+                }
+            } else {
+                store::CACHE.lock().replace(false);
+                let bin = HOME_PATH.join(".local").join("bin");
+                let profiles: Vec<String> = fs::read_dir(bin)?
+                    .filter_map(|file| {
+                        if let Ok(file) = file {
+                            let file = file.path();
+                            if let Ok(dest) = fs::read_link(&file)
+                                && dest.ends_with("antimony")
+                                && let Some(name) = file.file_name()
+                            {
+                                let name = name.to_string_lossy();
+                                return Some(name.into_owned());
+                            }
+                        }
+                        None
+                    })
+                    .collect();
+
+                profiles.into_iter().try_for_each(|name| -> Result<()> {
+                    println!("Refreshing {}", style(&name).bold());
+                    Self::refresh(&name, None, &terminal)?;
+                    Ok(())
+                })?;
+            }
 
             println!("Flushing to disk");
             mem::flush();

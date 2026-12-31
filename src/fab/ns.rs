@@ -1,12 +1,14 @@
 //! Construct namespaces.
 
-use crate::shared::{
-    profile::ns::{NAMESPACES, Namespace},
-    sortvec::SortVec,
+use {
+    crate::shared::{
+        profile::ns::{NAMESPACES, Namespace},
+        sortvec::SortVec,
+    },
+    landlock::ruleset::Permission,
+    spawn::SpawnError,
+    std::ops::BitOrAssign,
 };
-use landlock::ruleset::Permission;
-use spawn::SpawnError;
-use std::ops::BitOrAssign;
 
 pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
     let namespaces = info.profile.namespaces.take().unwrap_or_default();
@@ -23,16 +25,12 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
 
     let permitted = namespaces.permitted.unwrap_or_else(SortVec::new);
     if !permitted.contains(&Namespace::User) {
-        info.handle
-            .args_i(["--disable-userns", "--assert-userns-disabled"]);
+        info.handle.args_i(["--disable-userns", "--assert-userns-disabled"]);
     }
     if let Some(policy) = info.policy {
         policy.permissions.bitor_assign(Permission::Namespace);
         for p in permitted {
-            policy
-                .namespaces
-                .get_or_insert_default()
-                .bitor_assign(p.into());
+            policy.namespaces.get_or_insert_default().bitor_assign(p.into());
         }
     }
 

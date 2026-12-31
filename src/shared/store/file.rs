@@ -4,13 +4,15 @@
 //! in `$AT_HOME/config`, and Caches are stored in `$AT_HOME/cache`.
 //! This Backend is best for fast disks.
 
-use crate::{
-    fab::{POOL, POOL_INIT},
-    shared::{Map, Set, atomic_write, confined_join, create_parent, store::Object},
+use {
+    crate::{
+        fab::{POOL, POOL_INIT},
+        shared::{Map, Set, atomic_write, confined_join, create_parent, store::Object},
+    },
+    rayon::prelude::*,
+    std::{fs, path::PathBuf, sync::atomic::Ordering},
+    user::as_effective,
 };
-use rayon::prelude::*;
-use std::{fs, path::PathBuf, sync::atomic::Ordering};
-use user::as_effective;
 
 /// The File Store
 pub struct Store {
@@ -20,11 +22,7 @@ pub struct Store {
 impl Store {
     /// Construct a new File Store
     #[must_use]
-    pub fn new(path: &str) -> Self {
-        Self {
-            path: path.to_owned(),
-        }
-    }
+    pub fn new(path: &str) -> Self { Self { path: path.to_owned() } }
 
     /// Get the path to an object
     #[inline]
@@ -40,9 +38,7 @@ impl Store {
 
     /// Get the path of a category of object
     #[inline]
-    fn root_path(&self, object: Object) -> PathBuf {
-        PathBuf::from(format!("{}/{}", self.path, object.name()))
-    }
+    fn root_path(&self, object: Object) -> PathBuf { PathBuf::from(format!("{}/{}", self.path, object.name())) }
 }
 impl super::BackingStore for Store {
     /// Fetch an object as a string.
@@ -61,11 +57,7 @@ impl super::BackingStore for Store {
     fn get(&self, object: Object) -> Result<Set<String>, super::Error> {
         Ok(fs::read_dir(self.root_path(object))?
             .filter_map(Result::ok)
-            .filter_map(|file| {
-                file.path()
-                    .file_stem()
-                    .map(|name| name.to_string_lossy().into_owned())
-            })
+            .filter_map(|file| file.path().file_stem().map(|name| name.to_string_lossy().into_owned()))
             .collect())
     }
 
@@ -75,11 +67,7 @@ impl super::BackingStore for Store {
     }
 
     #[inline]
-    fn bulk(
-        &self,
-        entries: Map<String, Vec<u8>>,
-        object: super::Object,
-    ) -> Result<(), super::Error> {
+    fn bulk(&self, entries: Map<String, Vec<u8>>, object: super::Object) -> Result<(), super::Error> {
         if POOL_INIT.load(Ordering::Relaxed) {
             POOL.install(|| {
                 entries

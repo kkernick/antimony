@@ -1,31 +1,34 @@
 //! Run a profile.
+#![allow(clippy::large_unopt_stack_frames)]
 
-use crate::{
-    cli::Command,
-    fab::{localize_home, replace_home_prefix},
-    setup::{self, setup},
-    shared::{
-        atomic_write,
-        env::SESSION_BUS,
-        profile::{
-            files::FileMode,
-            home::{HomeLockPolicy, HomePolicy},
-            ipc::Portal,
-            ns::Namespace,
-            seccomp::Policy,
+use {
+    crate::{
+        cli::Command,
+        fab::{localize_home, replace_home_prefix},
+        setup::{self, setup},
+        shared::{
+            atomic_write,
+            env::SESSION_BUS,
+            profile::{
+                files::FileMode,
+                home::{HomeLockPolicy, HomePolicy},
+                ipc::Portal,
+                ns::Namespace,
+                seccomp::Policy,
+            },
+            store::{self, mem},
+            utility,
         },
-        store::{self, mem},
-        utility,
+        timer,
     },
-    timer,
+    anyhow::{Result, anyhow, bail},
+    clap::{Parser, ValueHint},
+    heck::ToTitleCase,
+    nix::{errno::Errno, sys::signal::Signal},
+    spawn::{HandleError, S, Spawner, StreamMode},
+    std::{env, sync::atomic::Ordering},
+    user::{Mode, as_effective},
 };
-use anyhow::{Result, anyhow, bail};
-use clap::{Parser, ValueHint};
-use heck::ToTitleCase;
-use nix::{errno::Errno, sys::signal::Signal};
-use spawn::{HandleError, Spawner, StreamMode};
-use std::{borrow::Cow, env, sync::atomic::Ordering};
-use user::{Mode, as_effective};
 
 #[derive(clap::Args, Default, Clone)]
 #[allow(clippy::struct_excessive_bools)]
@@ -277,22 +280,22 @@ impl Args {
     /// If the profile could not be run
     fn run_deferred(mut self, refresh: bool) -> Result<()> {
         let retry = self.clone();
+        let name = self.name.clone();
 
         #[cfg(debug_assertions)]
         {
-            let info = setup(Cow::Owned(self.name.clone()), &mut self, refresh)?;
+            let info = setup(&name, &mut self, refresh)?;
             run(info, &mut self, retry)?;
         }
 
         #[cfg(not(debug_assertions))]
-        match setup(Cow::Owned(self.name.clone()), &mut self, refresh) {
-            Ok(info) => {
+        match setup(&name, &mut self, refresh) {
+            Ok(info) =>
                 if let Err(e) = run(info, &mut self, retry) {
                     let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
                     bail!(fail);
-                }
-            }
+                },
             Err(e) => {
                 let fail = format!("Failed to run {}: {e}", self.name);
                 log::error!("{fail}");
@@ -322,9 +325,7 @@ impl Args {
     /// ## Errors
     ///
     /// If the profile cannot be run
-    pub fn refresh(self) -> Result<()> {
-        self.run_deferred(true)
-    }
+    pub fn refresh(self) -> Result<()> { self.run_deferred(true) }
 
     /// Create run arguments from subcommand passthrough.
     ///
@@ -338,10 +339,7 @@ impl Args {
     /// assert!(args.dry);
     /// ```
     pub fn from_vec(profile: &str, mut passthrough: Vec<String>) -> Self {
-        let mut command: Vec<String> = vec!["antimony", "run", profile]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let mut command: Vec<String> = vec!["antimony", "run", profile].into_iter().map(String::from).collect();
 
         command.append(&mut passthrough);
         let cli = super::Cli::parse_from(command);
@@ -358,11 +356,7 @@ impl Args {
 ///
 /// ## Errors
 /// If the profile cannot be run
-#[allow(
-    clippy::missing_panics_doc,
-    clippy::too_many_lines,
-    clippy::unwrap_used
-)]
+#[allow(clippy::missing_panics_doc, clippy::too_many_lines, clippy::unwrap_used)]
 pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
     // Add landlock
     if let Some(policy) = &info.policy {
@@ -388,10 +382,10 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
             bail!("Conflicting features! Only one feature can use #");
         }
 
-        let slice = sandbox_args.iter().position(|e| e == "#").map_or_else(
-            || &sandbox_args[..],
-            |index| &sandbox_args[index.saturating_add(1)..],
-        );
+        let slice = sandbox_args
+            .iter()
+            .position(|e| e == "#")
+            .map_or_else(|| &sandbox_args[..], |index| &sandbox_args[index.saturating_add(1)..]);
 
         for arg in slice {
             if arg == "!" {
@@ -406,9 +400,9 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
     };
 
     if add_regular {
-        let app_path = info.profile.app_path(&info.name);
+        let app_path = info.profile.app_path();
         if let Some(home) = &info.profile.home
-            && let path = home.path(&info.name)
+            && let path = home.path(&info.profile.name)
             && path.exists()
         {
             info.handle.arg_i(localize_home(&replace_home_prefix(
@@ -447,7 +441,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                     info.handle = hook
                         .process(
                             Some(info.handle),
-                            &info.name,
+                            &info.profile.name,
                             &info.sys_dir.to_string_lossy(),
                             info.instance.name(),
                             &info.home,
@@ -493,7 +487,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
             info.handle = parent
                 .process(
                     Some(info.handle),
-                    &info.name,
+                    &info.profile.name,
                     &info.sys_dir.to_string_lossy(),
                     info.instance.name(),
                     &info.home,
@@ -526,12 +520,12 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                     if notify::can_notify() && !args.refresh {
                         let error_name = Errno::from_raw(code.checked_mul(-1).unwrap_or(code));
                         #[rustfmt::skip]
-                        let action = Spawner::abs(utility("notify"))
-                            .mode(user::Mode::Real)
+                        let action = S::a(utility("notify"))
+                            .m(user::Mode::Real)
                             .env("DBUS_SESSION_BUS_ADDRESS", SESSION_BUS.as_str())
-                            .output(StreamMode::Pipe)
-                            .args([
-                                "--title", &format!("Sandbox Error: {}", info.name.to_title_case()),
+                            .o(StreamMode::Pipe)
+                            .ags([
+                                "--title", &format!("Sandbox Error: {}", info.profile.name.to_title_case()),
                                 "--body", &format!(
                                     "The sandbox terminated with <b>{}</b>. What would you like to do?",
                                     if error_name == Errno::UnknownErrno {
@@ -545,15 +539,13 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
                                 "--action", "Retry",
                                 "--action", "Abort",
                             ])
-                            .spawn()?.output_all()?;
-
-                        let action = action.trim();
+                            .sot()?;
                         if action == "Refresh" {
                             let handle = Spawner::abs("/usr/bin/antimony")
                                 .mode(Mode::Original)
                                 .new_privileges(true)
                                 .preserve_env(true)
-                                .args(["refresh", &info.name]);
+                                .args(["refresh", &info.profile.name]);
 
                             let cmdline = env::args().collect::<Vec<_>>();
                             let run_form = cmdline.first().is_some_and(|a| a.ends_with("antimony"))
@@ -594,7 +586,7 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
             for hook in post {
                 hook.process(
                     None,
-                    &info.name,
+                    &info.profile.name,
                     &info.sys_dir.to_string_lossy(),
                     info.instance.name(),
                     &info.home,
