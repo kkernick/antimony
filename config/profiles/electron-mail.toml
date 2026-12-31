@@ -1,7 +1,5 @@
 features = ["dns", "electron", "https", "secrets", "tray", "xdg-open"]
+aliases = ["electronmail"]
 
 [home]
 policy = "Enabled"
-
-[libraries]
-directories = ["/opt/ElectronMail"]

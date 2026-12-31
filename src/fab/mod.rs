@@ -26,6 +26,7 @@ use foldhash::fast::FixedState;
 use heck::ToTitleCase;
 use log::debug;
 use path_clean::clean;
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use spawn::{Spawner, StreamMode};
 use std::{
     borrow::Cow,
@@ -91,32 +92,42 @@ pub static POOL_INIT: AtomicBool = AtomicBool::new(false);
 
 /// Discover application folders across the filesystem.
 #[must_use]
-pub fn find_folders(name: &str) -> SortVec<String> {
-    // Each is sent to the library fabricator, in case they contain anything,
-    // and are then mounted directly.
-    [
-        Path::new("/etc"),
-        Path::new("/usr/share"),
-        Path::new("/opt"),
-    ]
-    .into_iter()
-    .flat_map(|path| {
-        [
-            Cow::Borrowed(name),
-            Cow::Owned(name.to_title_case()),
-            Cow::Owned(name.to_lowercase()),
-        ]
-        .into_iter()
-        .filter_map(|name| {
-            let path = path.join(name.as_ref());
-            if path.exists() {
-                Some(path.to_string_lossy().into_owned())
-            } else {
-                None
-            }
+pub fn find_folders(name: &str, aliases: Option<SortVec<String>>) -> SortVec<String> {
+    let mut names = aliases.unwrap_or_default();
+    names.insert(name.to_owned());
+
+    names
+        .into_par_iter()
+        .filter(|name| name != "default")
+        .map(|name| {
+            // Each is sent to the library fabricator, in case they contain anything,
+            // and are then mounted directly.
+            [
+                Path::new("/etc"),
+                Path::new("/usr/share"),
+                Path::new("/opt"),
+            ]
+            .into_iter()
+            .flat_map(|path| {
+                [
+                    Cow::Borrowed(&name),
+                    Cow::Owned(name.to_title_case()),
+                    Cow::Owned(name.to_lowercase()),
+                ]
+                .into_iter()
+                .filter_map(|name| {
+                    let path = path.join(name.as_ref());
+                    if path.exists() {
+                        Some(path.to_string_lossy().into_owned())
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect::<SortVec<_>>()
         })
-    })
-    .collect()
+        .flatten()
+        .collect()
 }
 
 #[inline]

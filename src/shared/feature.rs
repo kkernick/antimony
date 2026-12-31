@@ -71,53 +71,19 @@ pub struct Feature {
     /// A list of other features this feature conflicts with.
     pub conflicts: Option<SortVec<String>>,
 
-    /// Configuration for the profile's home.
     pub home: Option<home::Home>,
-
-    /// The SECCOMP policy dictates whether to use SECCOMP to constrain the sandbox.
     pub seccomp: Option<Seccomp>,
-
-    /// Explicitly specify whether to use landlock.
     pub landlock: Option<bool>,
-
-    /// Required binaries
     pub binaries: Option<SortVec<String>>,
-
-    /// Required devices.
     pub devices: Option<SortVec<String>>,
-
-    /// Namespaces required.
     pub namespaces: Option<Namespaces>,
-
-    /// Arguments to pass to Bubblewrap directly before the program. This could be actual bubblewrap arguments,
-    /// or a wrapper for the sandbox.
     pub sandbox_args: Option<Vec<String>>,
-
-    /// Environment variables to be set. Variables are resolved using standard bash $ENV syntax.
     pub environment: Option<Map<String, String>>,
-
-    /// Preserve the system environment.
     pub preserve_env: Option<bool>,
-
-    /// Required libraries
     pub libraries: Option<Libraries>,
-
-    /// Any IPC busses needed.
     pub ipc: Option<Ipc>,
-
-    /// Required files
     pub files: Option<Files>,
-
-    /// Hooks for this feature. Keep in mind that Hooks have no guarantees on order outside
-    /// of the profile/feature they are defined. They'll run within the order defined in
-    /// here, but when they run in relation to other features and profiles you cannot
-    /// count on.
     pub hooks: Option<Hooks>,
-
-    /// Some profiles can return error codes that don't actually indicate errors.
-    /// For example, Antimony will return error code 2 on --help, and keepassxc will
-    /// return error codes on devel builds. Antimony can optionally ignore such
-    /// codes, rather than notifying.
     pub ignored_exit_codes: Option<SortVec<i32>>,
 }
 impl Feature {

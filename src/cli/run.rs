@@ -87,6 +87,10 @@ pub struct Args {
     #[arg(long, visible_alias = "inherit", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
     pub inherits: Option<Vec<String>>,
 
+    /// Additional aliases.
+    #[arg(long, visible_alias = "alias", value_delimiter = ' ', num_args = 1.., value_hint = ValueHint::CommandName)]
+    pub aliases: Option<Vec<String>>,
+
     /// Override the home policy
     #[arg(long)]
     pub home_policy: Option<HomePolicy>,

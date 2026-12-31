@@ -166,6 +166,13 @@ pub struct Profile {
     /// the Profile from the Default.
     pub inherits: Option<Vec<String>>,
 
+    /// Aliases are other names the application may go by, particularly between packages. It's
+    /// used to resolve application resources. For example:
+    /// electron-mail -> electronmail
+    /// signal-desktop -> signal
+    /// ungoogled-chromium -> chromium
+    pub aliases: Option<SortVec<String>>,
+
     /// Configuration for the profile's home.
     pub home: Option<home::Home>,
 
@@ -245,6 +252,7 @@ impl Profile {
         sortvec_cmdline(&mut profile.conflicts, args.conflicts.take());
         sortvec_cmdline(&mut profile.binaries, args.binaries.take());
         sortvec_cmdline(&mut profile.devices, args.devices.take());
+        sortvec_cmdline(&mut profile.aliases, args.aliases.take());
         sortvec_cmdline(
             &mut profile.ignored_exit_codes,
             args.ignored_exit_codes.take(),
@@ -503,6 +511,7 @@ impl Profile {
         extend_sortvec(&mut self.features, profile.features);
         extend_sortvec(&mut self.conflicts, profile.conflicts);
         extend_sortvec(&mut self.ignored_exit_codes, profile.ignored_exit_codes);
+        extend_sortvec(&mut self.aliases, profile.aliases);
 
         extend_option(&mut self.arguments, profile.arguments);
         extend_option(&mut self.sandbox_args, profile.sandbox_args);

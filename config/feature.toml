@@ -62,7 +62,12 @@ description = ""
 # when calling `--help`. It can be benefical to suppress exit codes that don't indicate errors.
 # ignored_exit_codes = []
 
-# # SECCOMP is a security mechanism provided by the Linux Kernel that can restrict system calls (Like read,exec)
+# Landlock is an LSM that enforces mandatory access control over filesystem and network
+# resources. Antimony enables it opportunistically when the kernel supports it. Set this to
+# false to disable it, or true to require it (fatally erroring if it cannot be enforced).
+# landlock = false
+
+# SECCOMP is a security mechanism provided by the Linux Kernel that can restrict system calls (Like read,exec)
 # Antimony uses SECCOMP as a means of further constraining the sandbox.
 # [seccomp]
 #
@@ -93,11 +98,6 @@ description = ""
 #
 # Deny rules to apply to the internal filter
 # denied = []
-
-# Landlock is an LSM that enforces mandatory access control over filesystem and network
-# resources. Antimony enables it opportunistically when the kernel supports it. Set this to
-# false to disable it, or true to require it (fatally erroring if it cannot be enforced).
-# landlock = false
 
 # Namespaces: "All", "User", "Ipc", "Pid", "Net", "Uts", "CGroup"
 # [namespaces]

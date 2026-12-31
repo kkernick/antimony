@@ -334,7 +334,7 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
 
     // Each is sent to the library fabricator, in case they contain anything,
     // and are then mounted directly.
-    for path in find_folders(info.name) {
+    for path in find_folders(info.name, info.profile.aliases.take()) {
         if no_sof {
             info.handle.args_i(["--ro-bind", &path, &path]);
         } else {

@@ -1,11 +1,9 @@
 id = "signal"
 features = ["dns", "electron", "https", "locale", "pipewire", "tray"]
+aliases = ["signal"]
 
 [home]
 policy = "Enabled"
 
 [ipc.dbus]
 portals = ["Camera", "ScreenCast"]
-
-[libraries]
-directories = ["/opt/Signal", "Signal"]
