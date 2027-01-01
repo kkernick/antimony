@@ -18,7 +18,7 @@ The `remove` command can have a confusing name, as it does multiple things depen
 * If there is no User Profile, this command does what it says on the tin: it removes the System Profile. As expected, you need privilege for this operation. You will no longer be able to run the profile, and will have to recreate it (Or reinstall)
 * If there is a User Profile, this command functions more like a `reset` command: it removes the User Profile, thus resetting to the System one. You will continue to be able to run the profile, though any user-modifications will no longer be there.
 
-Again, the `--feature` flag operates identically for the Feature Set.
+Again, the `--feature` flag operates identically for the Feature Set, and `--seccomp` targets a profile's generated SECCOMP policy (conflicts with `--feature`).
 
 ## Import/Output
 
@@ -31,6 +31,8 @@ Antimony creates a per-profile version of your system library folder in a specia
 The `refresh` command serves to forcefully recalculate SOF definitions—and all its associated caches. It’s usually wise to run after a system update. 
 
 `refresh` is safe to run with running instances, as it detects profiles using an SOF, and creates the updated files in a temporary location that then seamlessly replaces the original once all instances have closed—such as after a reboot. The downside to a regular refresh is that cached definitions are never deleted—simply updated or with new definitions added. The `--hard` flag deletes the entire Cache Dir; this pulls the rug under running instances, and they will probably start throwing errors, but it cleans up no longer used caches.
+
+Antimony also ships package-manager hooks that run `antimony refresh --system` after any transaction (a libalpm post-transaction hook on Arch, and a `DPkg::Post-Invoke` hook on Debian), so your caches stay fresh automatically. If your distribution doesn't support Antimony's hooks, you can instead enable the `antimony-refresh-{daily,weekly}.timer` systemd timers (See the README).
 
 ## Integrate
 

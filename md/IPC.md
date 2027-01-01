@@ -81,6 +81,12 @@ The paths in `sockets` must be *directories*, not *files*, as Landlock applies f
 
 ## Hostname and IP Enforcement via SECCOMP
 
+>[!warning]
+>Antimony's networking restrictions are largely intended to be statically defined (i.e specified in your Profile). While you *can* dynamically construct a policy via the `Notifying` policy, Notifications are not a particularly effective way of asking for specific rules, thus many of the more powerful features of `ipc.network.allowed` and `denied`, such as wildcards (`192.168.*`, or `*.github.com`), CIDR (`192.168.0.0/24`),  and ports+ranges (`192.168.100.1:1-100`) are unavailable as choices (and, depending on your DE, you may be limited to even less than what Antimony provides).
+>
+>You should strongly consider building a static policy set in the profile, rather than generating one on the fly.
+
+
 Finally, you can utilize `antimony-monitor` to provide a stringent Layer 3 Firewall that is assessed at the syscall level. It operates very similarly to the regular [SECCOMP](./SECCOMP.md) syscall monitoring:
 
 ```mermaid

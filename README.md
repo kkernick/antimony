@@ -42,7 +42,7 @@ Antimony relies on the following runtime-dependencies:
 > If you’re using Arch, Antimony is available in the [AUR](https://aur.archlinux.org/packages/antimony-sandbox)
 
 To compile Antimony, you will need:
-* Rust and Cargo, supporting the 2024 Edition.
+* Rust and Cargo 1.100.0 or newer (supporting the 2024 Edition).
 * `gcc`
 * `libseccomp` (`libseccomp-dev` for Debian)
 * `libdbus` (`libdbus-1-dev` for Debian)
@@ -73,3 +73,9 @@ sudo chmod ug+s /usr/bin/antimony
 
 2.  Antimony uses several helpers than need certain capabilities, such as `antimony-writer` to write hardlinks, and `antimony-dumper` which traces children memory. Ensure these programs are installed with the correct capabilities.
 3. You should create a folder for Antimony to store configurations and caches. It defaults to `/usr/share/antimony`.
+
+## Services
+
+Antimony comes packaged with a handful of `systemd` services that you may want to enable:
+* `antimony-ping` is a user-level service that pings the Document Portal on your login. Without this, the first sandbox you launch that uses the `Documents` or `FileChooser` portals will need to ping and wait for its availability, slightly slowing down startup. This penalty is only paid for the *first* such sandbox, and only for its *first* invocation, but an easy way to remove the slow down is simply to unconditionally ping it as soon as you login. Enable it with `systemctl enable --user antimony-ping.service`
+* `antimony-refresh-{daily,weekly}.timer` is a pair of system-level services that automatically refresh caches on either a daily or weekly basis. If your distribution doesn't support Antimony's package hooks (i.e Fedora/Gentoo), this is an easy way to keep your caches up to date without having to manually call `antimony refresh`. Enable it with `sudo systemctl enable antimony-refresh-daily.timer` or `weekly`, depending on preference.

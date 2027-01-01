@@ -95,7 +95,7 @@ pub struct Ipc {
     /// xdg-dbus-proxy mediated D-Bus,
     pub dbus: Option<DBus>,
 
-    /// Landlock mediated ports.
+    /// Landlock mediated ports and SECCOMP monitored destinations.
     pub network: Option<Network>,
 
     /// Provide a security-context-mediated wayland socket.

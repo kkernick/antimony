@@ -1,7 +1,8 @@
-//! A SECCOMP Notify application that stores syscall information in a `SQLite`
-//! database, to be used for profile generation.
+//! A SECCOMP Notify application that stores syscall information in the
+//! SECCOMP policy store, to be used for profile generation.
 //!
-//! It also captures networking information and stores that.
+//! It also intercepts network syscalls, deciding whether the sandbox is
+//! permitted to connect to the requested destinations.
 #![allow(unused_crate_dependencies)]
 
 use {

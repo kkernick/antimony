@@ -101,12 +101,12 @@ if [[ -d /etc/apparmor.d ]]; then
 fi
 
 if [[ -d /usr/lib/systemd/user ]]; then
-    sudo cp -rv install/antimony-ping.service /usr/lib/systemd/user/antimony-ping.service
+    sudo cp -rv "$ROOT/install/antimony-ping.service" /usr/lib/systemd/user/antimony-ping.service
     systemctl --user daemon-reload
 fi
 
 if [[ -d /usr/lib/systemd/system ]]; then
-    sudo cp -rv install/antimony-refresh* /usr/lib/systemd/system
+    sudo cp -rv "$ROOT"/install/antimony-refresh* /usr/lib/systemd/system
     sudo systemctl daemon-reload
 fi
 

@@ -4,6 +4,11 @@
 # will be discarded once you save. For options with predefined values, each option is
 # provided, and you can uncomment the desired option. Every element of the Profile is optional.
 
+# Profile names are usually sourced from the file (i.e chromium.toml -> chromium). You can
+# provide an explicit name here, used mostly for idenitification of system resources, and
+# its naming in caches/storage.
+# name = "feature"
+
 # You can add an optional note string to document anything about your profile. Treat it like
 # documentation; antimony does not use it.
 # notes = ""
@@ -245,6 +250,11 @@
 # exposed in the sandbox itself, and not one from the host.
 # disable = false
 #
+# Disable the Flatpak compatibility shim. When IPC is enabled, Antimony mounts a fake
+# /.flatpak-info into the sandbox so programs detect a Flatpak-like environment; some
+# programs (Steam, for example) refuse to run when they do.
+# no_flatpak = false
+#
 # Provide a best-effort security-context-mediated wayland socket to the sandbox, falling back to the system socket
 # if the protocol is unsupported. This does not include wayland-specific libraries/resources. You should use the
 # wayland feature instead.
@@ -467,6 +477,11 @@
 # only one capture mode is allowed
 # capture_error = false
 #
+# Send the hook's output/error to Antimony's logger (under INFO)
+# instead of printing to the console.
+# log_output = false
+# log_error = false
+#
 # Post hooks run after the sandbox has finished, but before
 # Antimony performs its own cleanup. Syntactically, they are
 # identical to pre-hooks, but cannot be attached for obvious
@@ -485,6 +500,8 @@
 # new_privileges = false
 # capture_output = false
 # capture_error = false
+# log_output = false
+# log_error = false
 #
 # The parent hook (Notice, this is a single value, not a list),
 # is a specialized Pre-Hook that takes ownership of the sandbox.

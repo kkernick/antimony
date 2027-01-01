@@ -79,6 +79,10 @@ By default, if any hook fails, Antimony will bail execution. For Pre-Hooks, this
 
 If your hook is not essential, this behavior can be relaxed by setting `can_fail = true`. Failures in hooks will be ignored.
 
+## Logging
+
+By default, a hook's output goes to your terminal. If you'd rather it be recorded alongside Antimony's own logs, set `log_output = true` to send the hook's stdout, or `log_error = true` for its stderr, to Antimony's logger under INFO.
+
 ## New Privileges
 
 If your hook requires privileges (Such as a hook that calls Antimony itself), you can allow new privileges.

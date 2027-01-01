@@ -12,10 +12,10 @@ Antimony is *fast*. This document outlines the techniques used to optimize a ver
 The configuration of Antimony’s installation can have a profound effect on performance. These are divided into *Build Time* configuration, and *Run Time* configuration.
 
 1. *Build Time*: Choosing to compile Antimony yourself, and using `-Ctarget-cpu=native` in your `RUSTFLAGS` optimizing the resulting binary for your architecture, can drastically improve performance. Antimony publishes binaries for each release, but these are tailored to work on all x86 machines. Additionally, further optimization can be squeezed out of the binary for your particular workflow and profiles using `pgo`.
-2. *Run Time*: The most important performance consideration is the privileges given to the `antimony` executable, and the location of `AT_HOME`. By default, Antimony creates hard-links for library files in a cache located within `AT_HOME`. If it cannot do this then it will create copies in `/tmp`. This has a drastic toll on performance.
+2. *Run Time*: The most important performance consideration is the privileges given to the `antimony` executable, and the location of `AT_HOME`. By default, Antimony creates hard-links for library files in a cache located within `AT_HOME`. If it cannot hard-link (i.e., the system enforces `fs.protected_hardlinks`), it creates de-duplicated copies in the cache's `shared` directory instead. This has a drastic toll on performance.
 
 >[!warning]
->Creating files in `/tmp` can have security considerations on top of performance if Antimony is not `setuid`. If running as a regular user, Antimony’s cache folder will globally accessible to all programs running as the user. With `setuid`, Antimony can protect write-access to its temporary cache.
+>The cache location can have security considerations on top of performance. If Antimony is not `setuid` and `AT_HOME` is not writable by the user, the cache pivots to the user's XDG cache directory, which is accessible to all programs running as the user. With `setuid`, Antimony can protect write-access to its cache.
 
 The following table illustrates the relative performance of applying various configurations. Note that the new-features column applies to all subsequent columns (So after `--system` is first mentioned, it is implied in all further tests).
 

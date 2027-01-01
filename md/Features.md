@@ -6,11 +6,13 @@ A Feature is the building block of a Profile. While a Profile defines an *Applic
 name = "wayland"  
 description = "Provide the wayland socket."  
 libraries.files = ["libwayland*"]  
-  
-[files]  
-resources.ro = ["/usr/share/X11/xkb"]  
-user.ro = ["$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"]  
-  
+
+[ipc]  
+wayland = true  
+
+[files.platform]  
+ro = ["/usr/share/X11/xkb", "/usr/share/xkeyboard-config-2"]  
+
 [environment]  
 "WAYLAND_DISPLAY" = "$WAYLAND_DISPLAY"  
 "XDG_SESSION_TYPE" = "wayland"  
@@ -30,14 +32,16 @@ Flexibility was paramount to the Feature, and the Feature Set of an Antimony ins
 
 ## Dependencies
 
-The fundamental strength of the Feature is that they can rely on other Features through the `requires` field. For example, consider the feature set of Chromium: `features = ["electron", "pipewire", "vaapi", "network", "xdg-open", "mpris"]`. How does that expand? Like this (As of `4.2.0`):
+The fundamental strength of the Feature is that they can rely on other Features through the `requires` field. For example, consider the feature set of Chromium: `features = ["dns", "electron", "https", "mpris", "pipewire", "qt6", "vaapi", "xdg-open"]`. How does that expand? Like this (As of `7.0.0`):
 
 ```mermaid
 stateDiagram-v2
 electron --> gtk3
+electron --> user_ns
 gtk3 --> wayland
 gtk3 --> fonts
 gtk3 --> themes
+gtk3 --> vulkan
 themes --> mime
 
 gtk3 --> mime
@@ -50,6 +54,13 @@ gdk_pixbuf --> glycin
 
 glycin --> gir
 glycin --> flatpak_spawn
+
+qt6 --> kf6_themes
+qt6 --> vaapi
+qt6 --> wayland
+
+dns --> network
+https --> network
 
 pipewire 
 
@@ -85,11 +96,14 @@ policy = "None"
 Into:
 
 ```toml
-features = ["electron", "pipewire", "vaapi", "network", "xdg-open", "mpris"]
+features = ["dns", "electron", "https", "mpris", "pipewire", "qt6", "vaapi", "xdg-open"]
 binaries = ["prlimit", "$AT_HOME/utilities/antimony-spawn=/usr/bin/flatpak-spawn", "ldd", "bwrap", "find", "bash", "$AT_HOME/utilities/antimony-open=/usr/bin/xdg-open"]
-libraries = ["libsoftokn3*", "libfreeblpriv3*", "libsmime3*", "libnss*", "gtk-3.0", "tinysparql-3.0", "libgdk-3*", "libgtk-3*", "dri", "gbm", "libMesa*", "libGL*", "libEGL*", "gdk-pixbuf-2.0", "libgdk_pixbuf*", "librsvg-2*", "girepository-1.0", "glycin-loaders", "libglycin*", "libpipewire*", "pipewire-0.3", "spa-0.2", "pulseaudio", "libva-drm*", "libva-wayland*", "libva.so*", "libavcodec*", "libavdevice*", "libavfilter*", "libavformat*", "libavutil*"]
+libraries = ["libsoftokn3*", "libfreeblpriv3*", "libsmime3*", "libnss*", "gtk-3.0", "tinysparql-3.0", "libgdk-3*", "libgtk-3*", "dri", "gbm", "libMesa*", "libGL*", "libEGL*", "gdk-pixbuf-2.0", "libgdk_pixbuf*", "librsvg-2*", "girepository-1.0", "glycin-loaders", "libglycin*", "libpipewire*", "pipewire-0.3", "spa-0.2", "pulseaudio", "libva-drm*", "libva-wayland*", "libva.so*"]
 devices = ["/dev/null", "/dev/urandom", "/dev/shm", "/dev/dri"]
-namespaces = ["User", "Net"]
+
+[namespaces]
+shared = ["Net"]
+permitted = ["User", "Pid", "Net"]
 
 [home]
 policy = "Enabled"
@@ -97,8 +111,8 @@ lock = true
 
 [ipc.dbus]
 portals = ["FileChooser", "Settings", "OpenURI"]
-talk = ["org.a11y.Bus", "org.freedesktop.PowerManagement.*"]
-own = ["org.mpris.MediaPlayer2.chromium.*"]
+talks = ["org.a11y.Bus", "org.freedesktop.PowerManagement.*"]
+owns = ["org.mpris.MediaPlayer2.chromium.*"]
 
 [files.user]
 ro = ["$HOME/.config/gtkrc", "$HOME/.config/gtkrc-2.0", "$HOME/.config/gtk-2.0", "$HOME/.config/gtk-3.0", "$HOME/.gtkrc-2.0", "/run/user/$UID/wayland-0", "$HOME/.config/fontconfig", "$HOME/.local/share/fontconfig", "$HOME/.local/share/fonts", "$HOME/.fonts", "$HOME/.local/share/pixmaps", "$HOME/.local/share/mime", "$HOME/.config/pulse"]
@@ -107,7 +121,7 @@ ro = ["$HOME/.config/gtkrc", "$HOME/.config/gtkrc-2.0", "$HOME/.config/gtk-2.0",
 ro = ["/etc/xdg/gtk-3.0/", "/usr/share/fonts", "/usr/share/fontconfig", "/etc/fonts", "/usr/share/themes", "/usr/share/color-schemes", "/usr/share/icons", "/usr/share/pixmaps", "/usr/share/cursors", "/usr/share/mime", "/sys/devices/pci0000:00", "/sys/dev/char", "/etc/OpenCL/", "/run/user/$UID/at-spi", "/run/user/$UID/pipewire-0", "/run/user/$UID/pulse", "/etc/pipewire", "/etc/gai.conf", "/etc/host.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/resolv.conf", "/etc/ca-certificates", "/etc/pki", "/etc/ssl"]
 
 [files.resources]
-ro = ["/usr/share/gtk", "/usr/share/glib-2.0", "/usr/share/gtk-2.0", "/usr/share/gtk-3.0", "/usr/share/X11/xkb", "/usr/share/glvnd", "/usr/share/libdrm", "/usr/share/drirc.d", "/usr/share/gir-1.0/", "/usr/include/glycin-2/", "/usr/include/glycin-gtk4-2/", "/usr/share/glycin-loaders/", "/usr/share/antimony/db/antimony.db", "/usr/share/pipewire", "/usr/share/ca-certificates", "/usr/share/pki", "/usr/share/ssl"]
+ro = ["/usr/share/gtk", "/usr/share/glib-2.0", "/usr/share/gtk-2.0", "/usr/share/gtk-3.0", "/usr/share/X11/xkb", "/usr/share/glvnd", "/usr/share/libdrm", "/usr/share/drirc.d", "/usr/share/gir-1.0/", "/usr/include/glycin-2/", "/usr/include/glycin-gtk4-2/", "/usr/share/glycin-loaders/", "/usr/share/pipewire", "/usr/share/ca-certificates", "/usr/share/pki", "/usr/share/ssl"]
 
 [environment]
 GTK_USE_PORTAL = "1"

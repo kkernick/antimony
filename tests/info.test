@@ -8,7 +8,7 @@ assert $ANTIMONY info bash
 assert $ANTIMONY info bash -o profile
 assert $ANTIMONY info shell -o feature
 assert $ANTIMONY info bash --diff
-assert $ANTIMONY info --system bash
+assert $ANTIMONY info -s system bash
 
 assert $ANTIMONY info -o seccomp
 assert $ANTIMONY info --landlock

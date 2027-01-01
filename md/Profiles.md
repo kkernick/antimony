@@ -26,9 +26,9 @@ An important design philosophy of Antimony is that by default, the sandbox is co
 ### Features
 Rather than requiring users to specify all the various requirements for a Profile, they can instead use preexisting *Features*, which encompass a collection of files, resources, and functionality under a name. There are a lot of features, which you can view via `antimony info -o feature`, but the general idea is to encapsulate a common feature of an application to reduce duplication and work. Examples include:
 * `gtk3`, `gtk4` and `libadwaita` for the feature set of GTK applications
-* `qt5`, `qt6` and `kf6` for the feature set of QT/KDE applications.
+* `qt5`, `qt6` and `kf6` for the feature set of QT/KDE applications; `qt6` is additionally split into more granular features (e.g `qt6-webengine`, `qt6-multimedia`, `kf6-kio`, `kf6-purpose`) for tighter sandboxes.
 * `electron` for Chromium and Electron Applications
-* `network` for Network Connectivity
+* `network` for Network Connectivity, with `dns`, `lan`, `localhost`, and `https` offering progressively more restricted connectivity
 * `xdg-open` to open URLs and Files within the sandbox with the host’s default application.
 
 Using features allows for complicated applications to be expressed concisely; consider the profile for Chromium:
@@ -36,8 +36,7 @@ Using features allows for complicated applications to be expressed concisely; co
 ```toml
 home.policy = "Enabled"
 
-features = ["electron", "pipewire", "vaapi", "network", "xdg-open", "qt5"]
-arguments = ["--ozone-platform=wayland"]
+features = ["dns", "electron", "https", "mpris", "pipewire", "qt6", "vaapi", "xdg-open"]
 
 [ipc.dbus]
 portals = ["FileChooser"]
@@ -50,7 +49,7 @@ Or a GTK application, such as Amberol:
 id =  "io.bassi.Amberol"
 home.policy = "Enabled"
 
-features = ["libadwaita", "mpris", "pipewire", "gst", "vaapi"]
+features = ["gst", "libadwaita", "mpris", "pipewire"]
 
 [ipc.dbus]
 portals = ["Background", "FileChooser", "Inhibit"]
@@ -62,7 +61,7 @@ Or a QT application, such as Okular:
 id =  "org.kde.okular"
 home.policy = "Enabled"
 
-features = ["kf6"]
+features = ["kf6-kio", "kf6-kwindowsystem", "kf6-parts", "kf6-purpose", "qt6-multimedia", "qt6-printsupport", "qt6-texttospeech"]
 
 [libraries]
 files = ["libOkular6Core*"]
@@ -119,6 +118,12 @@ Once you’ve defined a Profile, you can run it with `antimony run profile_name`
 antimony run profile_name --seccomp enforcing
 ```
 
+You can also run an arbitrary binary under a named profile’s definition—useful for testing a profile against a differently-packaged binary—with `--profile`:
+
+```bash
+antimony run /usr/bin/chromium --profile chromium
+```
+
 ## Deleting a Profile
 
 Antimony has two stores for configuration (Profiles and Features):
@@ -163,4 +168,4 @@ To undo integration, pass the `--remove` flag. Or, if you want to do it manually
 
 ## Refreshing
 
-Antimony caches Profiles to ensure fast startup. However, when you update your system, the cached definitions may become out of date. To reconcile this, you can use `antimony refresh`, which performs sandbox setup on either the provided Profile, or every integrated profile, but without running the applications.
+Antimony caches Profiles to ensure fast startup. However, when you update your system, the cached definitions may become out of date. To reconcile this, you can use `antimony refresh`, which performs sandbox setup on either the provided Profile, or every integrated profile, but without running the applications. Package managers can hook this via `antimony refresh --system`; see [System](./System.md).

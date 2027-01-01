@@ -32,7 +32,7 @@ Antimony opportunistically uses Landlock if it’s available, though this has tw
 >[!note]
 > The initial implementation of Landlock in Antimony (6.0.0 to 6.0.1), required complete compatibility with all the features of Landlock to be enabled (i.e ABI ≥ 10). This was to ensure transparency (If Antimony enabled Landlock, you would know exactly what security guarantees that entails).
 > 
-> Version 6.0.2 and onward shifted to a similarly opportunistic model as enabling support itself—but for features. This means that while the exact details of what Antimony uses Landlock for will vary between kernels, it provides additional protections for systems that would otherwise only have the namespace sandbox. For example, Ubuntu did not meet the ABI requirement, so would not run with Landlock; now, Unix/UDP restrictions are absent, but enforcement of reading/writing/executing paths is enforced.
+> Version 7.0.0 and onward shifted to a similarly opportunistic model as enabling support itself—but for features. This means that while the exact details of what Antimony uses Landlock for will vary between kernels, it provides additional protections for systems that would otherwise only have the namespace sandbox. For example, Ubuntu did not meet the ABI requirement, so would not run with Landlock; now, Unix/UDP restrictions are absent, but enforcement of reading/writing/executing paths is enforced.
 > 
 > This relaxed model also means that profiles enforcing specific ports (Particularly UDP ports as Landlock support for that was added in a more recent ABI), may not have the restrictions in place for certain kernels. See the [Kernel Documentation](https://docs.kernel.org/userspace-api/landlock.html) for more information about the exact set of features available for your system.
 
@@ -71,13 +71,11 @@ bind = [8080]
 
 For more information, see [IPC](./IPC.md)
 
-## Conflicts
+## Namespaces
 
-Landlock prohibits creating bind-mounts once a policy is enforced. This prevents subsequent sandboxes from being created once a Landlock policy is in effect. This causes issue with two notable features:
+On kernels supporting Landlock ABI 12, Antimony can restrict which namespaces the sandbox is permitted to *create*, distinct from which namespaces are *shared* with the host. The `[namespaces]` field provides two lists:
 
-1. `glycin`, which is pulled in for `gtk`/`electron`, runs its image decoders in sandboxes; Antimony refuses the Flatpak Spawn `--host` argument, and subsequent sandboxes are created within the calling sandbox, not the host.
-2. `flatpak-spawn`, which provides the above functionality.
+1. `shared`: namespaces that are shared from the host, rather than creating an isolated one for the sandbox. For example, the `network` feature shares the host's `Net` namespace.
+2. `permitted`: namespaces the sandbox is permitted to create. For example, the `user-ns` feature permits creating a `User` namespace, and `electron` permits creating `Pid` and `Net` namespaces for its internal sandboxes.
 
-Because many profiles use `electron` and `gtk`, these features may be preventing Landlock from being enforced. For *some* applications, you may be able to get away with `conflicts = ["glycin", "flatpak-spawn"]` to blacklist these features, allowing Landlock to be enabled. Others, such as `firefox`, will break.
-
-*Theoretically*, you could provide the *real* `flatpak.Spawn` bus by installing Flatpak and permitting it, while conflicting Antimony's `flatpak-spawn` shim, but that would permit any process in the sandbox to spawn processes on the host.
+Unlike other Landlock restrictions, if `permitted` is undefined, *no* namespaces are permitted to be created.

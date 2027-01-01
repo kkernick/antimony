@@ -43,8 +43,8 @@ pub struct Args {
     #[arg(value_hint = ValueHint::CommandName)]
     pub name: String,
 
-    /// An optional profile name to use, with name assumed to
-    /// be a path.
+    /// Run the given binary (the positional argument) under the named
+    /// profile's definition.
     #[arg(long)]
     pub profile: Option<String>,
 
@@ -605,7 +605,11 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
 ///
 /// ## Errors
 /// If the current program is not antimony, or the arguments are invalid.
-pub fn arg_parse() -> Result<()> {
+/// If Err(true), the error was caused by argument parsing (i.e not a symlink)
+/// If Err(false), the error was caused by a valid config failing.
+///
+/// Therefore, if Err(true), try another approach. If Err(false), abort.
+pub fn arg_parse() -> Result<(), (anyhow::Error, bool)> {
     let mut arguments: Vec<_> = env::args().collect();
 
     if arguments.len() == 3 && arguments.get(1).is_some_and(|a| a == "run") {
@@ -613,7 +617,7 @@ pub fn arg_parse() -> Result<()> {
             name: arguments.remove(2),
             ..Default::default()
         };
-        args.run()?;
+        args.run().map_err(|e| (e, false))
     } else {
         match arguments.first() {
             Some(name) => {
@@ -621,21 +625,24 @@ pub fn arg_parse() -> Result<()> {
                     .rfind('/')
                     .map_or(name.as_str(), |i| &name[i.checked_add(1).unwrap_or(i)..]);
                 if base == "antimony" {
-                    bail!(
-                        "When running without a command, Antimony expects to be symlinked with the link \
+                    return Err((
+                        anyhow!(
+                            "When running without a command, Antimony expects to be symlinked with the link \
                     name corresponding to the profile name, such as /usr/bin/antimony -> ~/.local/bin/bash \
                     to run the bash profile. You may want `antimony run` instead."
-                    );
+                        ),
+                        true,
+                    ));
                 }
                 let mut args = Args::default();
                 if env::args().len() > 1 {
                     args.passthrough = Some(env::args().skip(1).collect());
                 }
                 args.name = String::from(base);
-                args.run()?;
+                args.run().map_err(|e| (e, false))?;
+                Ok(())
             }
-            _ => bail!("Failed to parse arguments"),
+            _ => Err((anyhow!("No arguments"), true)),
         }
     }
-    Ok(())
 }

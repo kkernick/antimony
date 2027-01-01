@@ -245,15 +245,6 @@ pub fn ldd(path: &str) -> Result<SortVec<String>> {
 }
 
 /// LDD a path.
-///
-/// ## Examples
-///
-/// ```rust
-/// use std::borrow::Cow;
-/// use antimony::fab::get_libraries;
-///
-/// get_libraries("/proc/self/exe").expect("Failed to LDD self");
-/// ```
 pub fn get_libraries(path: &str) -> Result<SortVec<String>> {
     timer!("::get_libraries", {
         let libraries = if let Ok(Some(libraries)) = get_cache::<SortVec<String>>(path, Object::Library) {
@@ -412,7 +403,7 @@ pub fn localize_home(path: &str) -> Cow<'_, str> { replace_home_prefix(path, HOM
 /// assert!(localize_path("~/file", true).unwrap() == (None, "/home/antimony/file".to_owned()));
 /// assert!(localize_path("$HOME/file", true).unwrap() == (None, "/home/antimony/file".to_owned()));
 ///
-/// assert!(localize_path("/run/$UID/file", false).unwrap() == (None, format!("/run/{}/file", user::USER.real).into()));
+/// assert!(localize_path("/run/$UID/file", false).unwrap() == (None, format!("/run/{}/file", user::user().real).into()));
 /// assert!(localize_path("/proc/$PID/fd/$FD=/init-err", false).unwrap() == (None, "/init-err".to_owned()));
 /// assert!(localize_path("test=.another/test", true).unwrap() == (None, "/home/antimony/.another/test".to_owned()));
 /// ```

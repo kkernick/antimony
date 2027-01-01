@@ -39,8 +39,9 @@ fn main() -> Result<()> {
     notify::init()?;
     notify::set_notifier(Box::new(shared::logger))?;
 
-    let ret = if arg_parse().is_err() {
-        match timer!("::cli", cli::Cli::parse()).command {
+    let ret = match arg_parse() {
+        Ok(()) => Ok(()),
+        Err((_, true)) => match timer!("::cli", cli::Cli::parse()).command {
             Command::Run(args) => args.run(),
             Command::Edit(args) => args.run(),
             Command::Refresh(args) => args.run(),
@@ -49,9 +50,8 @@ fn main() -> Result<()> {
             Command::Export(args) => args.run(),
             Command::Import(args) => args.run(),
             Command::Info(args) => args.run(),
-        }
-    } else {
-        Ok(())
+        },
+        Err((e, false)) => Err(e),
     };
 
     #[cfg(debug_assertions)]
