@@ -608,28 +608,37 @@ pub fn run(mut info: setup::Info, args: &mut Args, retry: Args) -> Result<()> {
 ///
 /// ## Errors
 /// If the current program is not antimony, or the arguments are invalid.
-pub fn as_symlink() -> Result<()> {
-    match env::args().next() {
-        Some(name) => {
-            let base = name
-                .rfind('/')
-                .map_or(name.as_str(), |i| &name[i.checked_add(1).unwrap_or(i)..]);
-            if base == "antimony" {
-                bail!(
-                    "When running without a command, Antimony expects to be symlinked with the link \
+pub fn arg_parse() -> Result<()> {
+    let mut arguments: Vec<_> = env::args().collect();
+
+    if arguments.len() == 3 && arguments.get(1).is_some_and(|a| a == "run") {
+        let args = Args {
+            name: arguments.remove(2),
+            ..Default::default()
+        };
+        args.run()?;
+    } else {
+        match arguments.first() {
+            Some(name) => {
+                let base = name
+                    .rfind('/')
+                    .map_or(name.as_str(), |i| &name[i.checked_add(1).unwrap_or(i)..]);
+                if base == "antimony" {
+                    bail!(
+                        "When running without a command, Antimony expects to be symlinked with the link \
                     name corresponding to the profile name, such as /usr/bin/antimony -> ~/.local/bin/bash \
                     to run the bash profile. You may want `antimony run` instead."
-                );
+                    );
+                }
+                let mut args = Args::default();
+                if env::args().len() > 1 {
+                    args.passthrough = Some(env::args().skip(1).collect());
+                }
+                args.name = String::from(base);
+                args.run()?;
             }
-
-            let mut args = Args::default();
-            if env::args().len() > 1 {
-                args.passthrough = Some(env::args().skip(1).collect());
-            }
-            args.name = String::from(base);
-            args.run()?;
+            _ => bail!("Failed to parse arguments"),
         }
-        _ => bail!("Failed to parse arguments"),
     }
     Ok(())
 }

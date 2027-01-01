@@ -12,13 +12,10 @@
 //! sandbox init--so it isn't a premature exit per-say)
 
 use {
-    antimony::{
-        fab::lib::mount_roots,
-        shared::{
-            self, create_parent,
-            env::HOME_PATH,
-            seccomp::{get_num, receive_fd},
-        },
+    antimony::shared::{
+        self, create_parent,
+        env::HOME_PATH,
+        seccomp::{get_num, receive_fd},
     },
     anyhow::{Result, anyhow, bail},
     clap::{Args, Parser, Subcommand, ValueEnum, ValueHint},
@@ -39,6 +36,7 @@ use {
         env::{self, current_exe},
         fs,
         io::{ErrorKind, IoSlice},
+        iter,
         os::{
             fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
             unix::{
@@ -112,6 +110,14 @@ pub struct SetupArgs {
     #[arg(long, value_name = "ARGS", value_delimiter = ' ', num_args = 1..)]
     pub builder_args: Option<Vec<String>>,
 
+    /// Drop into a debug shell to fix benchmark sandbox issues
+    #[arg(short, long)]
+    pub debug: Option<bool>,
+
+    /// Use a SECCOMP filter to fake linkat calls for older
+    #[arg(short, long)]
+    pub seccomp: Option<bool>,
+
     /// Arguments to pass to the profile application.
     #[arg(last = true, allow_hyphen_values = true)]
     pub passthrough: Option<Vec<String>>,
@@ -149,6 +155,10 @@ pub struct RunArgs {
     /// Manually delete the `CACHE_DIR`  instead of using `antimony refresh`
     #[arg(long, default_value_t = false)]
     pub manual_refresh: bool,
+
+    /// If we ran under SECCOMP
+    #[arg(long, default_value_t = false)]
+    pub seccomp: bool,
 }
 
 #[derive(Args)]
@@ -190,7 +200,9 @@ impl Notifier {
 
 #[allow(clippy::absolute_paths)]
 impl seccomp::notify::Notifier for Notifier {
-    fn exempt(&self) -> Vec<(Action, Syscall)> { vec![] }
+    fn exempt(&self) -> Vec<(Action, Syscall)> {
+        vec![]
+    }
 
     /// Setup the `UnixStream`. We wait for the Monitor to setup the socket.
     fn prepare(&mut self) -> Result<(), String> {
@@ -242,49 +254,52 @@ fn setup(cli: SetupArgs) -> Result<()> {
 
     || -> Result<()> {
         #[rustfmt::skip]
+        #[allow(clippy::unwrap_used)]
         let handle = Spawner::new("bwrap")?.args([
             "--new-session", "--die-with-parent",
+            "--bind", "/", "/",
             "--proc", "/proc",
             "--dev", "/dev",
             "--dev", "/dev/dri",
-            "--bind", "/tmp", "/tmp",
+            "--tmpfs", "/tmp",
 
             "--bind", "/sys", "/sys",
             "--bind", "/run", "/run",
-            "--bind", "/usr/bin", "/usr/bin",
-            "--bind", "/etc", "/etc",
 
-            "--symlink", "/usr/bin", "/bin",
-            "--dir", "/usr/sbin",
-            "--symlink", "/usr/sbin", "/sbin",
+            // Compat symlinks. Older versions expected profiles/features to be in AT_HOME directly.
+            "--overlay-src", "/usr/share/antimony/config",
+            "--tmp-overlay", "/usr/share/antimony",
 
             "--ro-bind", &format!("{root}/config"), "/usr/share/antimony/config",
 
-            // Compat symlinks. Older versions expected profiles/features to be in AT_HOME directly.
-            "--symlink", "/usr/share/antimony/config/profiles", "/usr/share/antimony/profiles",
-            "--symlink", "/usr/share/antimony/config/features", "/usr/share/antimony/features",
-
-            "--ro-bind", &env::current_exe()?.to_string_lossy(), "/usr/sbin/antimony_bench",
+            "--overlay-src", "/usr/bin",
+            "--overlay-src", &env::current_exe()?.parent().unwrap().to_string_lossy(),
+            "--tmp-overlay", "/usr/bin",
         ])
         .preserve_env(true)
         .new_privileges(true)
-        .env("PATH", "/usr/sbin:/usr/bin")
-        .env("NOTIFY", "none")
-        .env("AT_LANDLOCK", "false");
+        .env("NOTIFY", "none");
 
-        let notify_socket = temp::Builder::new().create::<temp::Directory>()?;
-        let mut filter = Filter::new(Action::Allow)?;
-        filter.add_rule(Action::Notify, Syscall::from_name("linkat")?)?;
+        let _monitor = if cli.seccomp.unwrap_or_default() {
+            let notify_socket = temp::Builder::new().create::<temp::Directory>()?;
+            let mut filter = Filter::new(Action::Allow)?;
+            filter.add_rule(Action::Notify, Syscall::from_name("linkat")?)?;
 
-        filter.set_notifier(Notifier::new(
-            notify_socket.full().join("monitor"),
-            String::from("antimony_bench"),
-        ));
-        handle.seccomp_i(filter);
-        let _monitor = S::a(current_exe()?.to_string_lossy())
-            .ags(["monitor", &notify_socket.full().to_string_lossy()])
-            .o(Log(log::Level::Info))
-            .s()?;
+            filter.set_notifier(Notifier::new(
+                notify_socket.full().join("monitor"),
+                String::from("antimony_bench"),
+            ));
+            handle.seccomp_i(filter);
+            handle.args_i(["--seccomp", "true"]);
+            Some(
+                S::a(current_exe()?.to_string_lossy())
+                    .ags(["monitor", &notify_socket.full().to_string_lossy()])
+                    .o(Log(log::Level::Info))
+                    .s()?,
+            )
+        } else {
+            None
+        };
 
         println!("Building recipe");
         let path = S::a(format!("{target_dir}/debug/antimony_build"))
@@ -302,11 +317,13 @@ fn setup(cli: SetupArgs) -> Result<()> {
                 "--ro-bind", &path, "/usr/share/antimony/utilities",
             ]);
 
-        mount_roots(None, &handle)?;
-
-        handle.args_i(["/usr/sbin/antimony_bench", "run"]);
-        handle.args_i(cli.profiles);
-        handle.args_i(cli.passthrough.unwrap_or_default());
+        if cli.debug.unwrap_or_default() {
+            handle.arg_i("/usr/bin/bash");
+        } else {
+            handle.args_i(["/usr/sbin/antimony_bench", "run"]);
+            handle.args_i(cli.profiles);
+            handle.args_i(cli.passthrough.unwrap_or_default());
+        }
         handle.spawn()?.wait()?;
         Ok(())
     }()?;
@@ -328,15 +345,10 @@ fn run(cli: RunArgs) -> Result<()> {
         .clone()
         .unwrap_or_else(|| vec![Benchmark::Cold, Benchmark::Hot]);
 
-    let mut args: Vec<Cow<'static, str>> = vec![
-        "--shell=none",
-        "--metrics",
-        "time_wall_clock:ms,memory_peak_resident",
-        "--ignore-failure",
-    ]
-    .into_iter()
-    .map(Cow::Borrowed)
-    .collect();
+    let mut args: Vec<Cow<'static, str>> = vec!["--shell=none", "--metrics", "time_wall_clock:ms,memory_peak_resident"]
+        .into_iter()
+        .map(Cow::Borrowed)
+        .collect();
 
     if cli.output {
         args.push(Cow::Borrowed("--show-output"));
@@ -360,6 +372,12 @@ fn run(cli: RunArgs) -> Result<()> {
         }
     }
 
+    let post: Vec<_> = if cli.seccomp {
+        iter::once("--ignore-failure").collect()
+    } else {
+        ["--binary", "true", "--sandbox-args='# true !'"].into_iter().collect()
+    };
+
     if benchmarks.contains(&Benchmark::Cold) {
         for profile in profiles {
             let mut command: Vec<String> = ["antimony", if cli.manual_refresh { "run" } else { "refresh" }, profile]
@@ -370,6 +388,8 @@ fn run(cli: RunArgs) -> Result<()> {
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
             }
+            command.extend(post.iter().map(ToString::to_string));
+
             #[rustfmt::skip]
             let handle = Spawner::new("hyperfine")?
                 .args([
@@ -399,6 +419,8 @@ fn run(cli: RunArgs) -> Result<()> {
             if let Some(add) = &cli.antimony_args {
                 command.extend(add.clone());
             }
+            command.extend(post.iter().map(ToString::to_string));
+
             S::n("hyperfine")?
                 .ags(["--command-name", &format!("Hot {profile}"), "--warmup", "1"])
                 .ags(args.clone())
@@ -461,10 +483,11 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                 };
 
                 match res {
-                    Ok(option) =>
+                    Ok(option) => {
                         if option.is_none() {
                             continue;
-                        },
+                        }
+                    }
                     Err(e) => {
                         println!("{e}");
                         break;

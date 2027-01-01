@@ -2,7 +2,7 @@
 
 use {
     antimony::{
-        cli::{self, Command, run::as_symlink},
+        cli::{self, Command, run::arg_parse},
         shared, timer,
     },
     anyhow::Result,
@@ -39,7 +39,7 @@ fn main() -> Result<()> {
     notify::init()?;
     notify::set_notifier(Box::new(shared::logger))?;
 
-    let ret = if as_symlink().is_err() {
+    let ret = if arg_parse().is_err() {
         match timer!("::cli", cli::Cli::parse()).command {
             Command::Run(args) => args.run(),
             Command::Edit(args) => args.run(),
