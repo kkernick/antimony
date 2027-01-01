@@ -12,8 +12,8 @@ use {
 
 pub fn fabricate(info: &mut super::FabInfo) -> Result<(), SpawnError> {
     let namespaces = info.profile.namespaces.take().unwrap_or_default();
-    let mut shared = namespaces.shared.unwrap_or_else(SortVec::new);
 
+    let mut shared = namespaces.shared.unwrap_or_else(SortVec::new);
     if shared.contains(&Namespace::All) {
         shared = SortVec::from(NAMESPACES.into());
     }

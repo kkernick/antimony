@@ -8,6 +8,9 @@ devices = ["/dev/null", "/dev/shm", "/dev/urandom"]
 lock = true
 lock_policy = "Abort"
 
+[namespaces]
+permitted = ["Pid", "Net"]
+
 [libraries]
 files = ["libfreeblpriv3*", "libnss*", "libsmime3*", "libsoftokn3*"]
 
