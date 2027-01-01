@@ -54,7 +54,7 @@ struct Args<'a> {
     pub inotify: Inotify,
     pub watches: Map<WatchDescriptor, &'static str>,
     pub sys_dir: PathBuf,
-    pub instance: &'a Temp,
+    pub instance: &'a mut Temp,
 
     /// If the boolean is false, we are *creating* the package. If true, we are *using* the package.
     pub run: &'a mut super::cli::run::Args,
@@ -201,7 +201,7 @@ pub fn setup_with(
     }
 
     // The instance is a unique, random string used in $XDG_RUNTIME_HOME for user facing configuration.
-    let instance = temp::Builder::new()
+    let mut instance = temp::Builder::new()
         .within(instances)
         .owner(user::Mode::Real)
         .create::<temp::Directory>()?;
@@ -320,7 +320,7 @@ pub fn setup_with(
         inotify,
         watches,
         sys_dir: sys_dir.clone(),
-        instance: &instance,
+        instance: &mut instance,
         run: args,
         policy,
         monitor: None,

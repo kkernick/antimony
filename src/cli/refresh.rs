@@ -16,6 +16,7 @@ use {
     anyhow::Result,
     clap::ValueHint,
     console::{Term, style},
+    log::info,
     std::{fs, io},
     user::as_effective,
 };
@@ -90,40 +91,52 @@ impl Args {
             if runtime.exists() {
                 fs::remove_dir_all(runtime)?;
             }
-        } else if self.profile.is_none()
-            && let Ok(iter) = fs::read_dir(CACHE_DIR.join("run"))
-        {
-            let runtime = RUNTIME_DIR.join("antimony");
-            match fs::read_dir(runtime.as_path()) {
-                Ok(dir) => {
-                    let session: Set<String> = dir
-                        .filter_map(Result::ok)
-                        .filter_map(|f| f.file_name().into_string().ok())
-                        .collect();
+        } else {
+            let proxy = CACHE_DIR.join("proxy");
+            if let Ok(mut iter) = fs::read_dir(proxy.join("instances"))
+                && iter.next().is_none()
+            {
+                info!("Safe to refresh proxy!");
+                as_effective!(fs::remove_dir_all(proxy))?;
+            } else {
+                info!("Cannot refresh proxy. Close all instances, or use --hard");
+            }
 
-                    for hash in iter.filter_map(Result::ok) {
-                        let Ok(dir) = fs::read_dir(hash.path()) else {
-                            log::warn!("Skipping unreadable cache directory {}", hash.path().display());
-                            continue;
-                        };
-                        let saved: Set<String> = dir
+            if self.profile.is_none()
+                && let Ok(iter) = fs::read_dir(CACHE_DIR.join("run"))
+            {
+                let runtime = RUNTIME_DIR.join("antimony");
+                match fs::read_dir(runtime.as_path()) {
+                    Ok(dir) => {
+                        let session: Set<String> = dir
                             .filter_map(Result::ok)
                             .filter_map(|f| f.file_name().into_string().ok())
                             .collect();
 
-                        if let Err(e) = as_effective!(Result<(), io::Error>, {
-                            for stale in saved.difference(&session) {
-                                let cache = CACHE_DIR.join("run").join(stale);
-                                remove_directory(cache.as_path())?;
+                        for hash in iter.filter_map(Result::ok) {
+                            let Ok(dir) = fs::read_dir(hash.path()) else {
+                                log::warn!("Skipping unreadable cache directory {}", hash.path().display());
+                                continue;
+                            };
+                            let saved: Set<String> = dir
+                                .filter_map(Result::ok)
+                                .filter_map(|f| f.file_name().into_string().ok())
+                                .collect();
+
+                            if let Err(e) = as_effective!(Result<(), io::Error>, {
+                                for stale in saved.difference(&session) {
+                                    let cache = CACHE_DIR.join("run").join(stale);
+                                    remove_directory(cache.as_path())?;
+                                }
+                                Ok(())
+                            }) {
+                                log::warn!("Failed to remove stale cache entries: {e}");
                             }
-                            Ok(())
-                        }) {
-                            log::warn!("Failed to remove stale cache entries: {e}");
                         }
                     }
-                }
-                Err(e) => {
-                    log::warn!("Failed to read runtime directory {}: {e}", runtime.display());
+                    Err(e) => {
+                        log::warn!("Failed to read runtime directory {}: {e}", runtime.display());
+                    }
                 }
             }
         }

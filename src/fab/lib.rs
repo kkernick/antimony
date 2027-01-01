@@ -14,7 +14,7 @@ use {
             StaticHash, ThreadSet,
             config::CONFIG_FILE,
             confined_join, create_parent, create_path,
-            env::{AT_HOME, AT_UID, CACHE_DIR, HOME},
+            env::{AT_UID, CACHE_DIR, HOME},
             find::{self, WildcardFilter},
             sortvec::SortVec,
             store::{CACHE_STORE, Object},
@@ -147,7 +147,7 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
         //
         // This reduces redundancy between profiles, and since shared exists
         // in the CACHE_DIR, hard links will work.
-        let shared_path = &confined_join(&cache.join("shared"), library)?;
+        let shared_path = &confined_join(cache, library)?;
 
         // Copy will always overwrite, so we need to check if it exists
         if !shared_path.exists()
@@ -405,15 +405,9 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
         let sof = info.sys_dir.join("sof");
         let cache = timer!("::setup", {
             as_effective!({
-                let cache = CACHE_DIR.join(".lib");
+                let cache = CACHE_DIR.join("shared");
                 create_path(cache.as_path())?;
                 create_path(sof.as_path())?;
-
-                // We do need the cache on disk in case we need to use a shared SOF source.
-                if !cache.starts_with(AT_HOME.as_path()) {
-                    let shared = cache.join("shared");
-                    create_path(shared.as_path())?;
-                }
                 anyhow::Ok(cache)
             })?
         });

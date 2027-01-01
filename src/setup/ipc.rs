@@ -38,7 +38,7 @@ use {
         str::FromStr,
     },
     temp::Temp,
-    user::as_effective,
+    user::{Mode, as_effective},
     wayrs_client::Connection,
     wayrs_protocols::security_context_v1::WpSecurityContextManagerV1,
 };
@@ -47,25 +47,35 @@ use {
 #[allow(clippy::too_many_lines)]
 pub fn run(
     dbus: &DBus,
-    instance: &Temp,
+    instance: &mut Temp,
     info: Option<PathBuf>,
     id: &str,
     landlock: bool,
 ) -> Result<(Spawner, Vec<String>)> {
     let runtime = RUNTIME_DIR.to_string_lossy();
-    let cache = CACHE_DIR.join(".proxy");
+    let cache = CACHE_DIR.join("proxy");
     let sof = cache.join("sof");
+    let instances = cache.join("instances");
+
     let app_dir = RUNTIME_DIR.join("app").join(id);
     let proxy = instance.full().join("proxy");
     let landlock = landlock && landlock::abi().is_ok();
     let reaper = utility("reaper");
+    let path = which("xdg-dbus-proxy")?;
 
     create_path(proxy.as_path())?;
     create_path(app_dir.as_path())?;
 
-    let path = which("xdg-dbus-proxy")?;
+    let create_sof = as_effective!({
+        create_path(instances.as_path())?;
+        create_path(sof.as_path())
+    });
 
-    if as_effective!(create_path(sof.as_path()))? {
+    // Make a book-keeping link so refresh knows when it is safe to
+    // re-create
+    instance.link(&instances.join(instance.name()), Mode::Effective)?;
+
+    if create_sof? {
         let mut libraries = get_libraries(path)?;
         libraries.merge(get_libraries(&reaper)?);
         write_sof(&sof, &cache, &libraries)?;
