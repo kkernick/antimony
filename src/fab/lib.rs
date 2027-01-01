@@ -26,7 +26,7 @@ use {
     dashmap::iter_set::OwningIter,
     heck::ToTitleCase,
     landlock::ruleset::Filesystem,
-    log::{Level, error, warn},
+    log::{Level, error, info, warn},
     rayon::prelude::*,
     spawn::Spawner,
     std::{
@@ -172,8 +172,9 @@ pub fn add_sof(sof: &Path, library: &str, cache: &Path) -> Result<()> {
 /// For `SetUID` systems, we delegate writing to the privileged writer. Otherwise,
 /// we use a simple loop.
 pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
-    if user::user().effective == *AT_UID {
-        let code = Spawner::abs(utility("writer"))
+    let user = user::user();
+    if user.effective == *AT_UID
+        && let Ok(code) = Spawner::abs(utility("writer"))
             .new_privileges(true)
             .mode(Mode::Effective)
             .error(spawn::StreamMode::Log(Level::Warn))
@@ -181,22 +182,24 @@ pub fn write_sof(sof: &Path, cache: &Path, libraries: &[String]) -> Result<()> {
             .args([sof.to_string_lossy(), cache.to_string_lossy()])
             .args(libraries)
             .spawn()?
-            .wait()?;
-        if code != 0 {
-            bail!("Failed to create SOF via writer: {code}");
-        }
+            .wait()
+        && code == 0
+    {
     } else {
-        let failures = libraries
-            .par_iter()
-            .filter(|lib| {
-                if let Err(e) = add_sof(sof, lib, cache) {
-                    error!("Failed to add {} to SOF: {e}", lib.as_str());
-                    true
-                } else {
-                    false
-                }
-            })
-            .count();
+        info!("Writer utility unusable, writing directly");
+        let failures = as_effective!({
+            libraries
+                .par_iter()
+                .filter(|lib| {
+                    if let Err(e) = add_sof(sof, lib, cache) {
+                        error!("Failed to add {} to SOF: {e}", lib.as_str());
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .count()
+        });
         if failures > 0 {
             bail!("Failed to add {failures} libraries to the SOF");
         }

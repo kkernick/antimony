@@ -18,7 +18,7 @@ use {
 
 fn main() -> Result<()> {
     if !has_cap(None, CapSet::Effective, Capability::CAP_FOWNER)? {
-        eprintln!("No CAP_FOWNER!");
+        bail!("No CAP_FOWNER!");
     }
 
     let antimony = metadata("/usr/bin/antimony")?.uid();
