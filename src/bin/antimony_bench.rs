@@ -200,9 +200,7 @@ impl Notifier {
 
 #[allow(clippy::absolute_paths)]
 impl seccomp::notify::Notifier for Notifier {
-    fn exempt(&self) -> Vec<(Action, Syscall)> {
-        vec![]
-    }
+    fn exempt(&self) -> Vec<(Action, Syscall)> { vec![] }
 
     /// Setup the `UnixStream`. We wait for the Monitor to setup the socket.
     fn prepare(&mut self) -> Result<(), String> {
@@ -483,11 +481,10 @@ fn monitor(cli: MonitorArgs) -> Result<()> {
                 };
 
                 match res {
-                    Ok(option) => {
+                    Ok(option) =>
                         if option.is_none() {
                             continue;
-                        }
-                    }
+                        },
                     Err(e) => {
                         println!("{e}");
                         break;

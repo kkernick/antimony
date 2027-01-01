@@ -16,6 +16,7 @@ use {
             self, ThreadMap, create_path,
             seccomp::{Notifier, get_num, receive_fd},
             utility,
+            which::AntimonyWhich,
         },
     },
     anyhow::{Result, anyhow},
@@ -324,7 +325,7 @@ pub fn runner(args: RunArgs) -> Result<()> {
     }
 
     // Spawn the program under our Notify policy.
-    let mut handle = Spawner::new(args.path)?
+    let mut handle = Spawner::which::<AntimonyWhich>(args.path)?
         .preserve_env(true)
         .output(spawn::StreamMode::Pipe)
         .error(spawn::StreamMode::Pipe)

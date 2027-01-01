@@ -2,7 +2,10 @@
 #![allow(clippy::missing_errors_doc, clippy::absolute_paths)]
 
 use {
-    crate::{confirm, shared::env::EDITOR},
+    crate::{
+        confirm,
+        shared::{env::EDITOR, which::AntimonyWhich},
+    },
     log::error,
     serde::{Serialize, de::DeserializeOwned},
     spawn::S,
@@ -56,7 +59,7 @@ pub fn edit<T: DeserializeOwned + Serialize + PartialEq>(original: &str) -> Resu
     //  2. Bails
     let buffer = loop {
         // Launch the editor.
-        S::n(EDITOR.as_str())?
+        S::w::<AntimonyWhich>(EDITOR.as_str())?
             .pre(true)
             .ag(temp.full().to_string_lossy())
             .sw()?;

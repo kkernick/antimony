@@ -1,7 +1,7 @@
 //! Enforces policies; reaps children.
 
 use {
-    antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec},
+    antimony::shared::{landlock::LandlockPolicy, seccomp as at_seccomp, sortvec::SortVec, which::AntimonyWhich},
     anyhow::{Result, bail},
     clap::{Parser, ValueHint},
     log::warn,
@@ -54,7 +54,7 @@ fn main() -> Result<()> {
     }
 
     let mut cli = Cli::parse();
-    let handle = Spawner::new(cli.command)?;
+    let handle = Spawner::which::<AntimonyWhich>(cli.command)?;
 
     if let Some(policy) = cli.policy.take() {
         let policy: LandlockPolicy = bitcode::deserialize(&fs::read(policy)?)?;

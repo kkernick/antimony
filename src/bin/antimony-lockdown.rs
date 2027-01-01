@@ -5,7 +5,7 @@
 //! but ingest a bubblewrap command and execute.
 
 use {
-    antimony::shared::{Set, confined_join, create_path, utility},
+    antimony::shared::{Set, confined_join, create_path, utility, which::AntimonyWhich},
     anyhow::{Result, bail},
     nix::sys::prctl::set_dumpable,
     spawn::Spawner,
@@ -57,7 +57,9 @@ fn main() -> Result<()> {
 
     // Digest the arguments and pass them to bubblewrap.
     let arguments: Vec<_> = env::args().collect();
-    let handle = Spawner::new("bwrap")?.mode(user::Mode::Effective).args(&arguments[1..]);
+    let handle = Spawner::which::<AntimonyWhich>("bwrap")?
+        .mode(user::Mode::Effective)
+        .args(&arguments[1..]);
 
     // Pass all FDs Antimony tells us to. Invalid or duplicate descriptors are
     // skipped

@@ -10,7 +10,7 @@ use {
             ipc::Portal::{Documents, FileChooser},
         },
         remove_file, validate_name,
-        which::which,
+        which::{AntimonyWhich, which},
     },
     anyhow::{Context, Result, anyhow, bail},
     clap::{ValueEnum, ValueHint},
@@ -567,7 +567,10 @@ pub fn integrate(profile: &mut Profile, cmd: &Args) -> Result<()> {
 
         if cmd.enable {
             let systemctl = |args: &[&str]| -> Result<()> {
-                S::n("systemctl")?.ags(args.iter().copied()).pre(true).sw()?;
+                S::w::<AntimonyWhich>("systemctl")?
+                    .ags(args.iter().copied())
+                    .pre(true)
+                    .sw()?;
                 Ok(())
             };
 

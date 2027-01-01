@@ -21,7 +21,7 @@
 #![allow(unused_crate_dependencies)]
 
 use {
-    antimony::shared::Set,
+    antimony::shared::{Set, which::AntimonyWhich},
     anyhow::Result,
     clap::{Parser, ValueHint},
     nix::unistd::chdir,
@@ -108,7 +108,7 @@ fn main() -> Result<()> {
         chdir(Path::new(&directory))?;
     }
 
-    let handle = Spawner::new(cli.command)?;
+    let handle = Spawner::which::<AntimonyWhich>(cli.command)?;
     if let Some(passthrough) = cli.passthrough {
         handle.args_i(passthrough);
     }

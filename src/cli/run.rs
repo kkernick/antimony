@@ -290,13 +290,12 @@ impl Args {
 
         #[cfg(not(debug_assertions))]
         match setup(&name, &mut self, refresh) {
-            Ok(info) => {
+            Ok(info) =>
                 if let Err(e) = run(info, &mut self, retry) {
                     let fail = format!("Failed to run {}: {e}", self.name);
                     log::error!("{fail}");
                     bail!(fail);
-                }
-            }
+                },
             Err(e) => {
                 let fail = format!("Failed to run {}: {e}", self.name);
                 log::error!("{fail}");
@@ -326,9 +325,7 @@ impl Args {
     /// ## Errors
     ///
     /// If the profile cannot be run
-    pub fn refresh(self) -> Result<()> {
-        self.run_deferred(true)
-    }
+    pub fn refresh(self) -> Result<()> { self.run_deferred(true) }
 
     /// Create run arguments from subcommand passthrough.
     ///

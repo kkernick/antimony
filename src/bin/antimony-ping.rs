@@ -1,7 +1,7 @@
 //! Ping the document portal
 
 use {
-    antimony::shared::{env::RUNTIME_DIR, mounted},
+    antimony::shared::{env::RUNTIME_DIR, mounted, which::AntimonyWhich},
     anyhow::bail,
     clap::Parser,
     dbus::{
@@ -51,7 +51,7 @@ fn main() -> anyhow::Result<()> {
         .is_err()
     {
         // Try and use systemd
-        if let Ok(systemd) = S::n("systemctl") {
+        if let Ok(systemd) = S::w::<AntimonyWhich>("systemctl") {
             if systemd.ags(["--user", "start", "xdg-document-portal"]).sw()? != 0 {
                 bail!("Failed to start document service!")
             }
@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
 
         // If we waited 100ms unsuccessfully, but systemd exists
         if i > 0
-            && let Ok(systemd) = S::n("systemctl")
+            && let Ok(systemd) = S::w::<AntimonyWhich>("systemctl")
         {
             systemd.ags(["--user", "restart", "xdg-document-portal"]).sw()?;
         }
