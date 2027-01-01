@@ -266,14 +266,20 @@ pub fn setup(args: &mut super::Args) -> Result<()> {
         if let Some(bind) = &ports.bind {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in bind {
-                policy_ports.insert(*port, [Network::BindTCP, Network::BindUDP].into_iter().collect());
+                policy_ports
+                    .entry(*port)
+                    .or_default()
+                    .extend([Network::BindTCP, Network::BindUDP]);
             }
         }
 
         if let Some(connect) = &ports.connect {
             let policy_ports = policy.ports.get_or_insert_default();
             for port in connect {
-                policy_ports.insert(*port, [Network::ConnectTCP, Network::SendUDP].into_iter().collect());
+                policy_ports
+                    .entry(*port)
+                    .or_default()
+                    .extend([Network::ConnectTCP, Network::SendUDP]);
             }
         }
     }
