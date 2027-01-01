@@ -260,6 +260,7 @@ fn setup(cli: SetupArgs) -> Result<()> {
             "--dev", "/dev",
             "--dev", "/dev/dri",
             "--tmpfs", "/tmp",
+            "--tmpfs", "/home",
 
             "--bind", "/sys", "/sys",
             "--bind", "/run", "/run",
@@ -288,7 +289,6 @@ fn setup(cli: SetupArgs) -> Result<()> {
                 String::from("antimony_bench"),
             ));
             handle.seccomp_i(filter);
-            handle.args_i(["--seccomp", "true"]);
             Some(
                 S::a(current_exe()?.to_string_lossy())
                     .ags(["monitor", &notify_socket.full().to_string_lossy()])
@@ -319,6 +319,9 @@ fn setup(cli: SetupArgs) -> Result<()> {
             handle.arg_i("/usr/bin/bash");
         } else {
             handle.args_i(["/usr/sbin/antimony_bench", "run"]);
+            if cli.seccomp.unwrap_or_default() {
+                handle.args_i(["--seccomp"]);
+            }
             handle.args_i(cli.profiles);
             handle.args_i(cli.passthrough.unwrap_or_default());
         }
@@ -351,6 +354,9 @@ fn run(cli: RunArgs) -> Result<()> {
     if cli.output {
         args.push(Cow::Borrowed("--show-output"));
     }
+    if cli.seccomp {
+        args.push(Cow::Borrowed("--ignore-failure"));
+    }
     if let Some(h_args) = cli.hyperfine_args {
         args.extend(h_args.into_iter().map(Cow::Owned));
     }
@@ -371,9 +377,17 @@ fn run(cli: RunArgs) -> Result<()> {
     }
 
     let post: Vec<_> = if cli.seccomp {
-        iter::once("--ignore-failure").collect()
+        iter::once("--disable-ipc").collect()
     } else {
-        ["--binary", "true", "--sandbox-args='# true !'"].into_iter().collect()
+        [
+            "--binaries",
+            "true",
+            "--sandbox-args='# true !'",
+            "--conflicts",
+            "daemon",
+        ]
+        .into_iter()
+        .collect()
     };
 
     if benchmarks.contains(&Benchmark::Cold) {
