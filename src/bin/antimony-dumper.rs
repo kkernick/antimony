@@ -19,7 +19,8 @@ use {
             which::AntimonyWhich,
         },
     },
-    anyhow::{Result, anyhow},
+    anyhow::{Result, anyhow, bail},
+    caps::{CapSet, Capability, has_cap},
     clap::{Parser, Subcommand, ValueHint},
     inotify::{Inotify, WatchMask},
     log::info,
@@ -340,6 +341,11 @@ pub fn runner(args: RunArgs) -> Result<()> {
 fn main() -> Result<()> {
     notify::init_error()?;
     notify::set_notifier(Box::new(shared::logger))?;
+
+    if !has_cap(None, CapSet::Effective, Capability::CAP_SYS_PTRACE)? {
+        bail!("This program requires CAP_SYS_PTRACE");
+    }
+
     match Cli::parse().command {
         Command::Run(args) => runner(args)?,
         Command::Attach(args) => collection(args)?,

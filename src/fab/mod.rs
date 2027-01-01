@@ -98,8 +98,10 @@ pub fn find_folders(name: &str, aliases: Option<SortVec<String>>) -> SortVec<Str
         .map(|name| {
             // Each is sent to the library fabricator, in case they contain anything,
             // and are then mounted directly.
-            [Path::new("/etc"), Path::new("/usr/share"), Path::new("/opt")]
+            ["/etc", "/usr/share", "/opt", "/usr/lib"]
                 .into_iter()
+                .filter(|p| in_lib(p))
+                .map(Path::new)
                 .flat_map(|path| {
                     [
                         Cow::Borrowed(&name),

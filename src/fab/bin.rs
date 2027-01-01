@@ -18,7 +18,7 @@ use {
         timer,
     },
     anyhow::{Context, Result},
-    log::{debug, warn},
+    log::{Level, debug, warn},
     path_clean::PathClean,
     rayon::prelude::*,
     spawn::{Spawner, StreamMode},
@@ -264,7 +264,7 @@ fn parse(path: &str, instance: &Temp, done: Arc<ThreadSet<String>>, mut include_
                 // Resolve shell commands for scripts
                 if header.ends_with("sh") {
                     #[rustfmt::skip]
-                    let out: SortVec<_> = Spawner::abs(utility("dumper"))
+                     let mut handle = Spawner::abs(utility("dumper"))
                         .args([
                             "run",
                             "--path", &resolved,
@@ -272,16 +272,28 @@ fn parse(path: &str, instance: &Temp, done: Arc<ThreadSet<String>>, mut include_
                             "--filter", "execve",
                         ])
                         .output(StreamMode::Pipe)
+                        .error(StreamMode::Log(Level::Warn))
                         .preserve_env(true)
                         .new_privileges(true)
                         .mode(user::Mode::Real)
-                        .spawn()?
-                        .output_all()?
-                        .lines()
-                        .filter(|path| in_bin(path) || in_lib(path))
-                        .map(String::from)
-                        .collect();
-                    binaries.extend(out);
+                        .spawn()?;
+                    match handle.wait_and() {
+                        Ok(0) => {
+                            let out: SortVec<_> = handle
+                                .output_all()?
+                                .lines()
+                                .filter(|path| in_bin(path) || in_lib(path))
+                                .map(String::from)
+                                .collect();
+                            binaries.extend(out);
+                        }
+                        Ok(e) => {
+                            warn!("Shell dumper failed with {e}");
+                        }
+                        Err(e) => {
+                            warn!("Shell dumping failed for {path}: {e}");
+                        }
+                    }
                 }
                 for bin in binaries {
                     let cache = parse(&bin, instance, Arc::clone(&done), true)?;

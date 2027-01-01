@@ -13,9 +13,10 @@ use {
         seccomp::{SeccompPolicy, get_num, receive_fd, send_packet},
     },
     anyhow::{Result, anyhow, bail},
+    caps::{CapSet, Capability, has_cap},
     clap::{Parser, ValueHint},
     heck::ToTitleCase,
-    log::error,
+    log::{error, warn},
     nix::{
         errno::Errno,
         libc::{EPERM, PR_SET_SECCOMP},
@@ -693,10 +694,15 @@ fn main() -> Result<()> {
 
     // We don't care about cleaning up audit thread, but it needs to stick around
     let _audit = if cli.audit {
-        println!("Spawning audit reader");
-        let audit_term = Arc::clone(&term);
-        let db_clone = Arc::clone(&db_fd);
-        Some(thread::spawn(move || audit_reader(policy_name, audit_term, db_clone)))
+        if has_cap(None, CapSet::Effective, Capability::CAP_AUDIT_READ)? {
+            println!("Spawning audit reader");
+            let audit_term = Arc::clone(&term);
+            let db_clone = Arc::clone(&db_fd);
+            Some(thread::spawn(move || audit_reader(policy_name, audit_term, db_clone)))
+        } else {
+            warn!("Audit requested but monitor does not have CAP_AUDIT_READ!");
+            None
+        }
     } else {
         None
     };
@@ -719,6 +725,13 @@ fn main() -> Result<()> {
                 let mode_clone = Arc::clone(&mode);
                 let allow_clone = Arc::clone(&allowed);
                 let deny_clone = Arc::clone(&denied);
+
+                // Check here so that the main sandbox doesn't hang by the monitor bailing before
+                // the socket has been created.
+                if cli.network.is_some() && !has_cap(None, CapSet::Effective, Capability::CAP_SYS_PTRACE)? {
+                    bail!("Network monitoring requires CAP_SYS_PTRACE!");
+                }
+
                 thread::spawn(move || {
                     notify_reader(
                         term_clone,

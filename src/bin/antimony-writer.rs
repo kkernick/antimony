@@ -4,6 +4,7 @@
 use {
     antimony::fab::lib::add_sof,
     anyhow::{Result, anyhow, bail},
+    caps::{CapSet, Capability, has_cap},
     rayon::prelude::*,
     std::{
         collections::VecDeque,
@@ -16,6 +17,10 @@ use {
 };
 
 fn main() -> Result<()> {
+    if !has_cap(None, CapSet::Effective, Capability::CAP_FOWNER)? {
+        eprintln!("No CAP_FOWNER!");
+    }
+
     let antimony = metadata("/usr/bin/antimony")?.uid();
     let user = user::user();
     let effective = user.effective.as_raw();

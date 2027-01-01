@@ -1,3 +1,6 @@
 name = "gcc"
 description = "The GNU Compiler Collection."
 binaries = ["cc", "gcc", "ld", "ldconfig", "objdump"]
+
+[libraries]
+directories = ["gcc"]

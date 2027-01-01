@@ -339,13 +339,13 @@ fn setup(cli: SetupArgs) -> Result<()> {
 }
 
 /// Run the benchmarker.
+#[allow(clippy::too_many_lines)]
 fn run(cli: RunArgs) -> Result<()> {
     let profiles = &cli.profiles;
     let benchmarks = cli
         .bench
         .clone()
         .unwrap_or_else(|| vec![Benchmark::Cold, Benchmark::Hot]);
-
     let mut args: Vec<Cow<'static, str>> = vec!["--shell=none", "--metrics", "time_wall_clock:ms,memory_peak_resident"]
         .into_iter()
         .map(Cow::Borrowed)

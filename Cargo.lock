@@ -58,6 +58,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bitcode",
+ "caps",
  "clap",
  "clap_complete",
  "console",

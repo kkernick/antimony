@@ -358,7 +358,10 @@ pub fn fabricate(info: &mut super::FabInfo) -> Result<()> {
                     let home_dir = home.path(&info.profile.name);
                     if home_dir.exists() {
                         let home_str = home_dir.to_string_lossy();
-                        directories.insert(home_str.into_owned());
+                        libraries
+                            .directories
+                            .get_or_insert_default()
+                            .insert(home_str.into_owned());
                     }
                 });
             }
