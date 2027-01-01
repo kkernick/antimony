@@ -6,6 +6,6 @@ BIN=/usr/bin/antimony
 # there is nothing to refresh if the binary isn't there (yet/anymore).
 [ -x "$BIN" ] || exit 0
 
-"$BIN" refresh --system || :
+"$BIN" refresh --system >/dev/null 2>&1 || :
 
 exit 0
